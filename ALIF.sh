@@ -20,7 +20,7 @@ cW="\033[97m"
 cD="\033[90m"
 P_ARR="${cG}[>]${c0}"
 
-APP_VER="27"
+APP_VER="29"
 CFG_DIR="$HOME/.alif_engine"
 CFG_FILE="$CFG_DIR/config.conf"
 LOG_FILE="$CFG_DIR/history.log"
@@ -98,21 +98,24 @@ fi
 # ======================================================================
 # [02] SYSTEM PROBE & DEPENDENCIES
 # ======================================================================
-probe_deps() {
-    YTDLP_OK=0; ARIA_OK=0; FFMPEG_OK=0; DENO_OK=0; PY_OK=0
+probe_deps_once() {
+    YTDLP_OK=0; ARIA_OK=0; FFMPEG_OK=0; QJS_OK=0; PY_OK=0
+    YTDLP_VER="missing"; ARIA_VER="missing"; FFMPEG_VER="missing"; QJS_VER="missing"; PY_CMD=""
     command -v yt-dlp &>/dev/null && YTDLP_OK=1 && YTDLP_VER=$(yt-dlp --version 2>/dev/null)
-    command -v aria2c &>/dev/null && ARIA_OK=1 && ARIA_VER=$(aria2c --version | head -n 1 | awk '{print $3}')
+    command -v aria2c &>/dev/null && ARIA_OK=1 && ARIA_VER=$(aria2c --version 2>/dev/null | head -n 1 | awk '{print $3}')
     command -v ffmpeg &>/dev/null && FFMPEG_OK=1 && FFMPEG_VER="OK"
-    command -v deno &>/dev/null && DENO_OK=1 && DENO_VER="OK"
+    if command -v qjs >/dev/null 2>&1 && qjs -e '1+1' >/dev/null 2>&1; then QJS_OK=1; QJS_VER="OK"; fi
     command -v python &>/dev/null && PY_OK=1 && PY_CMD="python"
+}
 
-    if [ "$YTDLP_OK" -eq 0 ] || [ "$ARIA_OK" -eq 0 ] || [ "$FFMPEG_OK" -eq 0 ]; then
+probe_deps() {
+    probe_deps_once
+    if [ "$YTDLP_OK" -eq 0 ] || [ "$ARIA_OK" -eq 0 ] || [ "$FFMPEG_OK" -eq 0 ] || [ "$QJS_OK" -eq 0 ]; then
         clear
         echo -e "${cY}Missing dependencies! Installing core engines...${c0}"
         pkg update -y
-        pkg install deno
-        pkg install yt-dlp aria2 ffmpeg python deno termux-api -y
-        probe_deps
+        pkg install yt-dlp aria2 ffmpeg python quickjs-ng termux-api -y
+        probe_deps_once
     fi
 }
 
@@ -120,7 +123,7 @@ build_status() {
     if [ "$YTDLP_OK" -eq 1 ]; then S_Y="${cG}yt-dlp $YTDLP_VER${c0}"; else S_Y="${cR}yt-dlp MISSING${c0}"; fi
     if [ "$ARIA_OK" -eq 1 ]; then S_A="${cG}aria2 $ARIA_VER${c0}"; else S_A="${cR}aria2 MISSING${c0}"; fi
     if [ "$FFMPEG_OK" -eq 1 ]; then S_F="${cG}ffmpeg OK${c0}"; else S_F="${cR}ffmpeg MISSING${c0}"; fi
-    if [ "$DENO_OK" -eq 1 ]; then S_D="${cG}deno OK${c0}"; else S_D="${cY}deno missing${c0}"; fi
+    if [ "$QJS_OK" -eq 1 ]; then S_D="${cG}QuickJS OK${c0}"; else S_D="${cY}QuickJS missing${c0}"; fi
 }
 
 save_config() {
@@ -356,9 +359,9 @@ run_media() {
     fi
 
     # PASS 4
-    if [ $RC -ne 0 ] && [ "$DENO_OK" -eq 1 ]; then
-        echo -e "\n${cY}  [!] PASS 3 Blocked. PASS 4: Deno JS Challenge Solver...${c0}"
-        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --remote-components ejs:github -o "$OUT_TPL" "$URL"
+    if [ $RC -ne 0 ] && [ "$QJS_OK" -eq 1 ]; then
+        echo -e "\n${cY}  [!] PASS 3 Blocked. PASS 4: QuickJS JS Challenge Solver...${c0}"
+        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --no-js-runtimes --js-runtimes quickjs --remote-components ejs:github -o "$OUT_TPL" "$URL"
         RC=$?
     fi
 
@@ -640,14 +643,14 @@ diagnose() {
     echo -e "    yt-dlp   : $YTDLP_VER"
     echo -e "    aria2c   : $ARIA_VER"
     echo -e "    ffmpeg   : $FFMPEG_VER"
-    echo -e "    deno     : $DENO_VER"
+    echo -e "    QuickJS  : $QJS_VER"
     echo -e "    Free Mem : $(free -h | awk '/Mem:/ {print $4}')"
     echo -e "    Free Disk: $(df -h $HOME | awk 'NR==2 {print $4}')"
     echo ""
     echo -e "    ${cC}--- REPAIR ACTIONS ---${c0}"
     echo -e "    ${cY}[U]${c0} Update yt-dlp       ${cY}[W]${c0} Install ALL missing tools"
     echo -e "    ${cY}[P]${c0} Install PO-Token    ${cY}[I]${c0} Install curl_cffi"
-    echo -e "    ${cY}[D]${c0} Install Deno        ${cY}[N]${c0} Network Test"
+    echo -e "    ${cY}[D]${c0} Install QuickJS        ${cY}[N]${c0} Network Test"
     echo -e "    ${cY}[F]${c0} Open config folder  ${cY}[H]${c0} Clear history log"
     echo -e "    ${cY}[X]${c0} Return to Dashboard"
     echo -n -e "    ${P_ARR} Select Action: "
@@ -655,10 +658,10 @@ diagnose() {
 
     case $dc in
         [uU]) echo -e "${cG}Updating yt-dlp...${c0}"; yt-dlp --update-to "$UPDATE_CHANNEL" || pip install -U yt-dlp ;;
-        [wW]) pkg update -y; pkg install yt-dlp aria2 ffmpeg python deno termux-api -y ;;
+        [wW]) pkg update -y; pkg install yt-dlp aria2 ffmpeg python quickjs-ng termux-api -y ;;
         [pP]) pip install -U bgutil-ytdlp-pot-provider ;;
         [iI]) pip install -U curl_cffi ;;
-        [dD]) pkg install deno -y ;;
+        [dD]) pkg install quickjs-ng -y ;;
         [nN]) 
             echo -e "\n    Ping 1.1.1.1:"
             ping -c 3 1.1.1.1 | tail -n 2
