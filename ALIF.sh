@@ -20,7 +20,7 @@ cW="\033[97m"
 cD="\033[90m"
 P_ARR="${cG}[>]${c0}"
 
-APP_VER="29.1"
+APP_VER="29.2"
 CFG_DIR="$HOME/.alif_engine"
 CFG_FILE="$CFG_DIR/config.conf"
 LOG_FILE="$CFG_DIR/history.log"
@@ -375,14 +375,25 @@ run_media() {
     if [ $RC -eq 0 ]; then
         echo "$(date) [OK] [media/$LAST_MODE] $URL" >> "$LOG_FILE"
         echo -e "\n${cG}  [OK] DOWNLOAD COMPLETED SUCCESSFULLY!${c0}"
-        if [ "$AUTO_OPEN" -eq 1 ]; then termux-open "$CURRENT_TARGET_DIR" 2>/dev/null; fi
-        if [ "$NOTIFY" -eq 1 ]; then termux-notification -t "ALIF CYBER" -c "Download Complete!" 2>/dev/null; fi
+        # Run notification asynchronously so Android's service cannot block the UI.
+        if [ "$NOTIFY" -eq 1 ]; then
+            termux-notification -t "ALIF CYBER" -c "Download Complete!" >/dev/null 2>&1 </dev/null &
+        fi
     else
         echo "$(date) [FAIL] [media/$LAST_MODE] $URL" >> "$LOG_FILE"
         echo -e "\n${cR}  [X] DOWNLOAD FAILED OR BLOCKED!${c0}"
     fi
     echo ""
-    read -r -p "Press ENTER to return to dashboard..." _ </dev/tty
+    # Restore canonical/echo mode in case a downloader or child process changed it.
+    stty sane </dev/tty 2>/dev/null || true
+    printf '%s' "Press ENTER to return to dashboard..."
+    IFS= read -r _ </dev/tty || true
+
+    # Open the folder only after ENTER, and never let Android's intent handler
+    # block the dashboard transition.
+    if [ "$AUTO_OPEN" -eq 1 ]; then
+        termux-open "$CURRENT_TARGET_DIR" >/dev/null 2>&1 </dev/null &
+    fi
     main_menu
 }
 
