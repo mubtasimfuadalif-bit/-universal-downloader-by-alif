@@ -1,6 +1,6 @@
 # 🚀 ALIF CYBER ENGINE - Ultimate Universal Downloader
 
-![Version](https://img.shields.io/badge/Version-24.2-brightgreen)
+![Version](https://img.shields.io/badge/Version-29-brightgreen)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-blue)
 ![Status](https://img.shields.io/badge/Status-Active-success)
 
@@ -13,7 +13,7 @@ Whether you want to download YouTube videos, extract MP3 audio, download torrent
 ## ✨ Key Features
 
 - 🎬 **Universal Media Support:** Download from YouTube, Facebook, Instagram, TikTok, X (Twitter), Reddit, Vimeo, SoundCloud, and 1000+ sites.
-- 🛡️ **5-Pass Anti-Block Engine:** Advanced fallback system (OAuth, TV Client, Mweb, Android VR, Deno JS) to bypass YouTube bot detection (403 errors).
+- 🛡️ **5-Pass Anti-Block Engine:** Advanced fallback system (OAuth, TV Client, Mweb, Android VR, QuickJS-NG JS) to bypass YouTube bot detection (403 errors).
 - 🧲 **Torrent Engine:** Built-in `aria2c` multi-threaded torrent engine for Magnet links and `.torrent` files.
 - ⚡ **Max Speed:** Uses up to 16 parallel threads for direct file downloads.
 - 📜 **Playlist & Batch Support:** Download full playlists or a list of URLs from a `.txt` file.
