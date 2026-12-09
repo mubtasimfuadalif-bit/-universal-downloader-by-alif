@@ -20,7 +20,7 @@ cW="\033[97m"
 cD="\033[90m"
 P_ARR="${cG}[>]${c0}"
 
-APP_VER="29"
+APP_VER="29.1"
 CFG_DIR="$HOME/.alif_engine"
 CFG_FILE="$CFG_DIR/config.conf"
 LOG_FILE="$CFG_DIR/history.log"
@@ -220,7 +220,7 @@ main_menu() {
     echo -e "${cC}  +-------------------------------------------+${c0}"
     echo ""
     echo -n -e "    ${cG}[ALIF]${c0} ${cC}root@termux${c0}:~# "
-    read -r ch
+    read -r ch </dev/tty
 
     case $ch in
         1) PL_FLAG="--no-playlist"; media_input ;;
@@ -254,7 +254,7 @@ media_input() {
     echo -e "    ${cC}================== MEDIA DOWNLOAD // MODE: $PL_FLAG ==================${c0}"
     echo -e "${cD}   Tip: paste a link, V = paste clipboard, ?words = YouTube search!${c0}"
     echo -n -e "    ${P_ARR} Target URL: "
-    read -r URL
+    read -r URL </dev/tty
     if [ -z "$URL" ]; then main_menu; return; fi
     
     if [[ "$URL" == "V" || "$URL" == "v" ]]; then
@@ -264,7 +264,7 @@ media_input() {
 
     if [ "$PL_FLAG" == "--yes-playlist" ]; then
         echo -n -e "    ${P_ARR} Items e.g. 1-5,8 [blank = all]: "
-        read -r PL_ITEMS
+        read -r PL_ITEMS </dev/tty
         if [ -n "$PL_ITEMS" ]; then PL_ITEMS="--playlist-items $PL_ITEMS"; else PL_ITEMS=""; fi
     else
         PL_ITEMS=""
@@ -282,12 +282,12 @@ quality_menu() {
     echo -e "    ${cY}[6]${c0} 480p SD                        ${cY}[L]${c0} List Formats   ${cY}[C]${c0} Custom   ${cY}[B]${c0} Back"
     echo -e "${cC}  ------------------------------------------------------------------------------${c0}"
     echo -n -e "    ${P_ARR} Quality choice: "
-    read -r q
+    read -r q </dev/tty
 
     case $q in
         [bB]) main_menu; return ;;
-        [lL]) yt-dlp --no-playlist --list-formats "$URL"; read -p "Press enter..."; quality_menu; return ;;
-        [cC]) echo -n -e "    ${P_ARR} Raw format string: "; read -r FMT_SEL; TAG_NAME="[Custom]"; LAST_MODE="video";;
+        [lL]) yt-dlp --no-playlist --list-formats "$URL"; read -r -p "Press enter..." _ </dev/tty; quality_menu; return ;;
+        [cC]) echo -n -e "    ${P_ARR} Raw format string: "; read -r FMT_SEL </dev/tty; TAG_NAME="[Custom]"; LAST_MODE="video";;
         1) FMT_SEL="bv*+ba/b"; TAG_NAME="[Best]"; LAST_MODE="video" ;;
         2) FMT_SEL="bv*[height<=2160]+ba/b"; TAG_NAME="[4K]"; LAST_MODE="video" ;;
         3) FMT_SEL="bv*[height<=1440]+ba/b"; TAG_NAME="[2K]"; LAST_MODE="video" ;;
@@ -382,7 +382,7 @@ run_media() {
         echo -e "\n${cR}  [X] DOWNLOAD FAILED OR BLOCKED!${c0}"
     fi
     echo ""
-    read -p "Press enter to return to dashboard..."
+    read -r -p "Press ENTER to return to dashboard..." _ </dev/tty
     main_menu
 }
 
@@ -394,13 +394,13 @@ clip_input() {
     show_logo
     echo -e "    ${cC}================== CLIP DOWNLOAD (TIME RANGE) ==================${c0}"
     echo -n -e "    ${P_ARR} Target URL: "
-    read -r URL
+    read -r URL </dev/tty
     if [ -z "$URL" ]; then main_menu; return; fi
     
     echo -n -e "    ${P_ARR} Start time (e.g. 00:01:30): "
-    read -r T1
+    read -r T1 </dev/tty
     echo -n -e "    ${P_ARR} End time (e.g. 00:02:45): "
-    read -r T2
+    read -r T2 </dev/tty
     
     if [ -z "$T1" ] || [ -z "$T2" ]; then main_menu; return; fi
     
@@ -419,7 +419,7 @@ direct_file_input() {
     clear
     show_logo
     echo -n -e "    ${P_ARR} Direct URL: "
-    read -r URL
+    read -r URL </dev/tty
     if [ -z "$URL" ]; then main_menu; return; fi
     
     if [[ "$URL" == magnet:* ]]; then
@@ -428,7 +428,7 @@ direct_file_input() {
     fi
     
     echo -n -e "    ${P_ARR} Custom filename [blank = auto]: "
-    read -r FNAME
+    read -r FNAME </dev/tty
     if [ -n "$FNAME" ]; then
         ARIA_OUT="-o $FNAME"
     else
@@ -476,7 +476,7 @@ direct_file_input() {
     else
         echo -e "\n${cR}  [X] DOWNLOAD FAILED!${c0}"
     fi
-    read -p "Press enter..."
+    read -r -p "Press enter..." _ </dev/tty
     main_menu
 }
 
@@ -489,7 +489,7 @@ torrent_input() {
     if [ -z "$1" ]; then
         echo -e "${cD}   Use only for content you have the right to download.${c0}"
         echo -n -e "    ${P_ARR} Magnet link, .torrent URL or local path: "
-        read -r URL
+        read -r URL </dev/tty
     else
         URL="$1"
     fi
@@ -501,7 +501,7 @@ torrent_input() {
     
     aria2c $ARIA_ARGS "$URL"
     echo "$(date) [OK] [torrent] $URL" >> "$LOG_FILE"
-    read -p "Press enter..."
+    read -r -p "Press enter..." _ </dev/tty
     main_menu
 }
 
@@ -517,19 +517,19 @@ extras() {
     echo -e "    ${cY}[4]${c0} Record Live Stream"
     echo -e "    ${cY}[0]${c0} Back"
     echo -n -e "    ${P_ARR} Select: "
-    read -r exsel
+    read -r exsel </dev/tty
     
     if [ "$exsel" == "0" ]; then main_menu; return; fi
     
     echo -n -e "    ${P_ARR} Target URL: "
-    read -r URL
+    read -r URL </dev/tty
     if [ -z "$URL" ]; then main_menu; return; fi
 
     if [ "$exsel" == "1" ]; then
         yt-dlp --no-playlist --no-warnings --print "Title: %(title)s" --print "Uploader: %(uploader)s" --print "Duration: %(duration_string)s" --print "Date: %(upload_date)s" "$URL"
     elif [ "$exsel" == "2" ]; then
         echo -n -e "    ${P_ARR} Languages [e.g. en.* / all] (blank = en.*): "
-        read -r SL
+        read -r SL </dev/tty
         if [ -z "$SL" ]; then SL="en.*"; fi
         yt-dlp --skip-download --write-subs --write-auto-subs --sub-langs "$SL" --convert-subs srt -o "$VIDEO_DIR/Subtitles/%(title)s.%(ext)s" "$URL"
     elif [ "$exsel" == "3" ]; then
@@ -537,7 +537,7 @@ extras() {
     elif [ "$exsel" == "4" ]; then
         yt-dlp --live-from-start --wait-for-video 30 -f "bv*+ba/b" --merge-output-format mp4 -o "$VIDEO_DIR/Live/%(title)s.%(ext)s" "$URL"
     fi
-    read -p "Press enter..."
+    read -r -p "Press enter..." _ </dev/tty
     main_menu
 }
 
@@ -548,12 +548,12 @@ batch_input() {
     clear
     show_logo
     echo -n -e "    ${P_ARR} Path to .txt file (e.g. /sdcard/links.txt): "
-    read -r BATCH_FILE
+    read -r BATCH_FILE </dev/tty
     if [ ! -f "$BATCH_FILE" ]; then echo -e "${cR}File not found!${c0}"; sleep 2; main_menu; return; fi
     
     echo -e "\n    ${cY}[M]${c0} Media  ${cY}[F]${c0} Files  ${cY}[B]${c0} Back"
     echo -n -e "    ${P_ARR} Select: "
-    read -r bmode
+    read -r bmode </dev/tty
     
     if [ "$bmode" == "M" ] || [ "$bmode" == "m" ]; then
         echo -e "\n${cG}Batch Media Mode (Processing...)${c0}"
@@ -562,7 +562,7 @@ batch_input() {
         echo -e "\n${cG}Batch File Mode (aria2c)...${c0}"
         aria2c -x $THREADS -s $SPLITS -j 3 -i "$BATCH_FILE" -d "$FILE_DIR"
     fi
-    read -p "Press enter..."
+    read -r -p "Press enter..." _ </dev/tty
     main_menu
 }
 
@@ -602,20 +602,20 @@ settings() {
     echo ""
     echo -e "    ${cY}[R]${c0} Reset Defaults      ${cY}[X]${c0} Return to Dashboard"
     echo -n -e "    ${P_ARR} Select setting: "
-    read -r sc
+    read -r sc </dev/tty
 
     case $sc in
-        1) echo -n "New path: "; read -r MAIN_DIR; mkdir -p "$MAIN_DIR/Videos"; save_config ;;
-        2) echo -n "Threads: "; read -r THREADS; save_config ;;
-        3) echo -n "Splits: "; read -r SPLITS; save_config ;;
-        4) echo -n "Fragments: "; read -r FRAGMENTS; save_config ;;
-        5) echo -n "Proxy (blank=none): "; read -r PROXY; save_config ;;
-        6) echo -n "Cookies file path: "; read -r COOKIES; save_config ;;
-        7) echo -n "Browser (chrome/firefox/edge): "; read -r COOKIES_BROWSER; save_config ;;
-        8) echo -n "Impersonate (chrome/firefox): "; read -r IMPERSONATE; save_config ;;
-        9) echo -n "Rate limit (e.g. 5M): "; read -r RATE; save_config ;;
+        1) echo -n "New path: "; read -r MAIN_DIR </dev/tty; mkdir -p "$MAIN_DIR/Videos"; save_config ;;
+        2) echo -n "Threads: "; read -r THREADS </dev/tty; save_config ;;
+        3) echo -n "Splits: "; read -r SPLITS </dev/tty; save_config ;;
+        4) echo -n "Fragments: "; read -r FRAGMENTS </dev/tty; save_config ;;
+        5) echo -n "Proxy (blank=none): "; read -r PROXY </dev/tty; save_config ;;
+        6) echo -n "Cookies file path: "; read -r COOKIES </dev/tty; save_config ;;
+        7) echo -n "Browser (chrome/firefox/edge): "; read -r COOKIES_BROWSER </dev/tty; save_config ;;
+        8) echo -n "Impersonate (chrome/firefox): "; read -r IMPERSONATE </dev/tty; save_config ;;
+        9) echo -n "Rate limit (e.g. 5M): "; read -r RATE </dev/tty; save_config ;;
         [aA]) if [ "$FORCE_IPV4" -eq 1 ]; then FORCE_IPV4=0; else FORCE_IPV4=1; fi; save_config ;;
-        [bB]) echo -n "Sleep sec: "; read -r SLEEP; save_config ;;
+        [bB]) echo -n "Sleep sec: "; read -r SLEEP </dev/tty; save_config ;;
         [cC]) if [ "$USE_ARIA_YT" -eq 1 ]; then USE_ARIA_YT=0; else USE_ARIA_YT=1; fi; save_config ;;
         [dD]) if [ "$COMPAT" -eq 1 ]; then COMPAT=0; else COMPAT=1; fi; save_config ;;
         [eE]) if [ "$SUBS" -eq 1 ]; then SUBS=0; else SUBS=1; fi; save_config ;;
@@ -627,7 +627,7 @@ settings() {
         [kK]) if [ "$AUTO_OPEN" -eq 1 ]; then AUTO_OPEN=0; else AUTO_OPEN=1; fi; save_config ;;
         [lL]) if [ "$NOTIFY" -eq 1 ]; then NOTIFY=0; else NOTIFY=1; fi; save_config ;;
         [mM]) if [ "$AUTO_UPDATE" -eq 1 ]; then AUTO_UPDATE=0; else AUTO_UPDATE=1; fi; save_config ;;
-        [oO]) echo -n "Channel (stable/nightly/master): "; read -r UPDATE_CHANNEL; save_config ;;
+        [oO]) echo -n "Channel (stable/nightly/master): "; read -r UPDATE_CHANNEL </dev/tty; save_config ;;
         [pP]) if [ "$BOOT_ANIM" -eq 1 ]; then BOOT_ANIM=0; else BOOT_ANIM=1; fi; save_config ;;
         [rR]) THREADS=16; SPLITS=16; FRAGMENTS=8; PROXY=""; COOKIES=""; FORCE_IPV4=0; SUBS=0; META=1; THUMB=1; save_config ;;
         [xX]) main_menu; return ;;
@@ -654,7 +654,7 @@ diagnose() {
     echo -e "    ${cY}[F]${c0} Open config folder  ${cY}[H]${c0} Clear history log"
     echo -e "    ${cY}[X]${c0} Return to Dashboard"
     echo -n -e "    ${P_ARR} Select Action: "
-    read -r dc
+    read -r dc </dev/tty
 
     case $dc in
         [uU]) echo -e "${cG}Updating yt-dlp...${c0}"; yt-dlp --update-to "$UPDATE_CHANNEL" || pip install -U yt-dlp ;;
@@ -673,7 +673,7 @@ diagnose() {
         [xX]) main_menu; return ;;
     esac
     echo ""
-    read -p "Press enter to return..."
+    read -r -p "Press enter to return..." _ </dev/tty
     diagnose
 }
 
@@ -685,7 +685,7 @@ update_now() {
     echo -e "    ${cG}[*] Updating system packages...${c0}"
     pkg upgrade -y
     probe_deps
-    read -p "Press enter..."
+    read -r -p "Press enter..." _ </dev/tty
     main_menu
 }
 
@@ -698,7 +698,7 @@ contact_dev() {
     echo -e "    ${cY}[1]${c0} Telegram : @Mubtasim_Fuad_Alif"
     echo -e "    ${cY}[2]${c0} Facebook : https://web.facebook.com/mubtasim.fuad.alif.2027"
     echo -n -e "    ${P_ARR} Select option to open: "
-    read -r dev_ch
+    read -r dev_ch </dev/tty
     if [ "$dev_ch" == "1" ]; then termux-open-url "https://t.me/Mubtasim_Fuad_Alif"; fi
     if [ "$dev_ch" == "2" ]; then termux-open-url "https://web.facebook.com/mubtasim.fuad.alif.2027"; fi
     main_menu
@@ -730,7 +730,7 @@ show_readme() {
     Facebook: https://web.facebook.com/mubtasim.fuad.alif.2027
 EOF
     cat "$README_FILE"
-    read -p "Press enter to return..."
+    read -r -p "Press enter to return..." _ </dev/tty
     main_menu
 }
 
@@ -738,10 +738,10 @@ list_formats() {
     clear
     show_logo
     echo -n -e "    ${P_ARR} Target URL: "
-    read -r URL
+    read -r URL </dev/tty
     if [ -z "$URL" ]; then main_menu; return; fi
     yt-dlp --no-playlist --list-formats "$URL"
-    read -p "Press enter..."
+    read -r -p "Press enter..." _ </dev/tty
     main_menu
 }
 
@@ -750,7 +750,7 @@ change_path() {
     show_logo
     echo -e "Current: $MAIN_DIR"
     echo -n -e "New path (e.g. /sdcard/Download): "
-    read -r NP
+    read -r NP </dev/tty
     if [ -n "$NP" ]; then
         MAIN_DIR="$NP"
         VIDEO_DIR="$MAIN_DIR/Videos"
