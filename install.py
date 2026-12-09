@@ -25,13 +25,14 @@ def download_file(url, filename):
         print(f"[!] Download failed: {e}")
         return False
 
+
+
 def install_windows():
     print("\n[+] Windows Detected. Starting Setup...")
-    print("\n[*] Checking Dependencies (yt-dlp, aria2, ffmpeg, deno)...")
+    print("\n[*] Checking Dependencies (yt-dlp, aria2, ffmpeg, QuickJS)...")
     run_cmd("winget install -e --id yt-dlp.yt-dlp --silent --accept-source-agreements --accept-package-agreements")
     run_cmd("winget install -e --id aria2.aria2 --silent --accept-source-agreements --accept-package-agreements")
     run_cmd("winget install -e --id Gyan.FFmpeg --silent --accept-source-agreements --accept-package-agreements")
-    run_cmd("winget install -e --id DenoLand.Deno --silent --accept-source-agreements --accept-package-agreements")
 
     if not download_file(BAT_URL, "ALIF_CYBER.bat"):
         print("[!] Failed to download main script. Aborting.")
@@ -70,17 +71,19 @@ def install_windows():
 
 def install_termux():
     print("\n[+] Termux (Android) Detected. Starting Setup...")
-    print("\n[*] Installing Dependencies (yt-dlp, aria2, ffmpeg, python)...")
+    print("\n[*] Installing Dependencies (yt-dlp, aria2, ffmpeg, python, QuickJS)...")
     run_cmd("pkg update -y")
-    run_cmd("pkg install yt-dlp aria2 ffmpeg python -y")
+    run_cmd("pkg install yt-dlp aria2 ffmpeg python quickjs-ng termux-api -y")
 
-    if not download_file(SH_URL, "alif.sh"):
+    home_dir = os.path.expanduser("~")
+    script_path = os.path.join(home_dir, "alif.sh")
+    if not download_file(SH_URL, script_path):
         print("[!] Failed to download main script. Aborting.")
         sys.exit(1)
 
     # Line Ending (CRLF) ফিক্স করা হচ্ছে
-    run_cmd("sed -i 's/\\r$//' alif.sh")
-    run_cmd("chmod +x alif.sh")
+    run_cmd(f"sed -i 's/\\r$//' {script_path!r}")
+    run_cmd(f"chmod +x {script_path!r}")
 
     print("\n[*] Setting up global terminal command...")
     prefix = os.environ.get('PREFIX', '/data/data/com.termux/files/usr')
@@ -103,8 +106,8 @@ def install_termux():
     if not os.path.exists(shortcut_dir):
         os.makedirs(shortcut_dir)
     
-    run_cmd(f"cp alif.sh {shortcut_dir}/alif.sh")
-    run_cmd(f"chmod +x {shortcut_dir}/alif.sh")
+    run_cmd(f"cp {script_path!r} {os.path.join(shortcut_dir, 'alif.sh')!r}")
+    run_cmd(f"chmod +x {os.path.join(shortcut_dir, 'alif.sh')!r}")
 
     print("\n[✅] INSTALLATION COMPLETE!")
     print("👉 To start the tool, just open Termux and type: alif")
