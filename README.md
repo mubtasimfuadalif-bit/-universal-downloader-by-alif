@@ -1,6 +1,6 @@
 # 🚀 ALIF CYBER ENGINE - Ultimate Universal Downloader
 
-![Version](https://img.shields.io/badge/Version-29-brightgreen)
+![Version](https://img.shields.io/badge/Version-29.1-brightgreen)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-blue)
 ![Status](https://img.shields.io/badge/Status-Active-success)
 
