@@ -110,6 +110,7 @@ probe_deps() {
         clear
         echo -e "${cY}Missing dependencies! Installing core engines...${c0}"
         pkg update -y
+        pkg install deno
         pkg install yt-dlp aria2 ffmpeg python deno termux-api -y
         probe_deps
     fi
