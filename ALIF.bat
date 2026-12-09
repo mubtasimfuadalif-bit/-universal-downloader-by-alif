@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
-set "APP_VER=27"
+set "APP_VER=29"
 title ALIF CYBER ENGINE V!APP_VER!
 mode con cols=120 lines=45 >nul 2>&1
 
@@ -76,12 +76,14 @@ call :VNUM SLEEP 0 60 0
 if /i not "!UILANG!"=="BN" set "UILANG=EN"
 if /i not "!UPDATE_CHANNEL!"=="stable" if /i not "!UPDATE_CHANNEL!"=="master" set "UPDATE_CHANNEL=nightly"
 call :SET_DIRS
+set "PATH=!CFG_DIR!\bin;%PATH%"
 call :SET_LANG
 
 :: ======================================================================
 :: [03] SYSTEM PROBE + BOOT SCREEN
 :: ======================================================================
 call :PROBE
+if "!QJS_OK!"=="0" (call :INSTALL_QJS & call :PROBE)
 call :CALC_FREE
 
 :BOOT
@@ -96,7 +98,7 @@ call :STAT_LINE "aria2c turbo" "!ARIA_VER!" !ARIA_OK!
 call :DELAY 100
 call :STAT_LINE "ffmpeg merger" "!FFMPEG_VER!" !FFMPEG_OK!
 call :DELAY 100
-call :STAT_LINE "Deno JS runtime" "!DENO_VER!" !DENO_OK!
+call :STAT_LINE "QuickJS runtime" "!QJS_VER!" !QJS_OK!
 call :DELAY 100
 set "_pot=2"
 if "!POT_RUNNING!"=="1" set "_pot=1"
@@ -420,8 +422,8 @@ if "!IS_YT!"=="1" (
     if !YT_RC! equ 0 goto MEDIA_OK
     call :YT_EXEC 3 "YouTube Android VR client" "--extractor-args youtube:player_client=android_vr"
     if !YT_RC! equ 0 goto MEDIA_OK
-    if "!DENO_OK!"=="1" (
-        call :YT_EXEC 4 "Deno JS challenge solver" "--remote-components ejs:github"
+    if "!QJS_OK!"=="1" (
+        call :YT_EXEC 4 "QuickJS JS challenge solver" "--no-js-runtimes --js-runtimes quickjs --remote-components ejs:github"
         if !YT_RC! equ 0 goto MEDIA_OK
     )
 )
@@ -803,7 +805,7 @@ call :HEADER "ENGINE DIAGNOSTICS"
 call :STAT_LINE "yt-dlp" "!YTDLP_VER!" !YTDLP_OK!
 call :STAT_LINE "aria2c" "!ARIA_VER!" !ARIA_OK!
 call :STAT_LINE "ffmpeg" "!FFMPEG_VER!" !FFMPEG_OK!
-call :STAT_LINE "Deno JS runtime" "!DENO_VER!" !DENO_OK!
+call :STAT_LINE "QuickJS runtime" "!QJS_VER!" !QJS_OK!
 set "_pot=2"
 if "!POT_RUNNING!"=="1" set "_pot=1"
 call :STAT_LINE "PO-Token server" "port 4416" !_pot!
@@ -815,7 +817,7 @@ echo.
 echo(!cC!  ------------------------------- REPAIR ACTIONS -------------------------------
 echo    !cY![U]!c0! Update yt-dlp                 !cY![W]!c0! Install ALL missing tools (winget)
 echo    !cY![P]!c0! Install PO-Token plugin       !cY![I]!c0! Install curl_cffi (impersonation)
-echo    !cY![D]!c0! Install Deno                  !cY![N]!c0! Network test
+echo    !cY![D]!c0! Install QuickJS               !cY![N]!c0! Network test
 echo    !cY![F]!c0! Open config folder            !cY![H]!c0! Clear history log
 echo    !cY![X]!c0! Return to Dashboard
 echo(!cC!  ------------------------------------------------------------------------------
@@ -826,7 +828,7 @@ if /i "!dc!"=="U" (call :DO_UPDATE & pause & goto DIAGNOSE)
 if /i "!dc!"=="W" (call :AUTO_INSTALL & goto DIAGNOSE)
 if /i "!dc!"=="P" (call :PIP_INSTALL bgutil-ytdlp-pot-provider & goto DIAGNOSE)
 if /i "!dc!"=="I" (call :PIP_INSTALL curl_cffi & goto DIAGNOSE)
-if /i "!dc!"=="D" (winget install -e --id DenoLand.Deno --silent --accept-source-agreements --accept-package-agreements & call :REFRESH_PATH & call :PROBE & pause & goto DIAGNOSE)
+if /i "!dc!"=="D" (call :INSTALL_QJS & call :PROBE & pause & goto DIAGNOSE)
 if /i "!dc!"=="N" (call :NETTEST & pause & goto DIAGNOSE)
 if /i "!dc!"=="F" (start "" "!CFG_DIR!" & goto DIAGNOSE)
 if /i "!dc!"=="H" (type nul > "!LOG_FILE!" & echo(!cG!   [OK] History cleared.!c0! & timeout /t 1 >nul & goto DIAGNOSE)
@@ -1102,7 +1104,7 @@ exit /b
 if "!YTDLP_OK!"=="1" (set "S_Y=!cG!yt-dlp !YTDLP_VER!!c0!") else (set "S_Y=!cR!yt-dlp MISSING!c0!")
 if "!ARIA_OK!"=="1" (set "S_A=!cG!aria2 !ARIA_VER!!c0!") else (set "S_A=!cR!aria2 MISSING!c0!")
 if "!FFMPEG_OK!"=="1" (set "S_F=!cG!ffmpeg OK!c0!") else (set "S_F=!cR!ffmpeg MISSING!c0!")
-if "!DENO_OK!"=="1" (set "S_D=!cG!deno OK!c0!") else (set "S_D=!cY!deno missing!c0!")
+if "!QJS_OK!"=="1" (set "S_D=!cG!QuickJS OK!c0!") else (set "S_D=!cY!QuickJS missing!c0!")
 exit /b
 
 :CALC_FREE
@@ -1112,8 +1114,8 @@ if "!FREE_GB!"=="N/A GB" set "FREE_GB=N/A"
 exit /b
 
 :PROBE
-set "YTDLP_OK=0" & set "ARIA_OK=0" & set "FFMPEG_OK=0" & set "DENO_OK=0" & set "PY_OK=0" & set "POT_RUNNING=0"
-set "YTDLP_VER=missing" & set "ARIA_VER=missing" & set "FFMPEG_VER=missing" & set "DENO_VER=missing" & set "PY_CMD="
+set "YTDLP_OK=0" & set "ARIA_OK=0" & set "FFMPEG_OK=0" & set "QJS_OK=0" & set "PY_OK=0" & set "POT_RUNNING=0"
+set "YTDLP_VER=missing" & set "ARIA_VER=missing" & set "FFMPEG_VER=missing" & set "QJS_VER=missing" & set "PY_CMD="
 where yt-dlp >nul 2>&1
 if !errorlevel! equ 0 (
     set "YTDLP_OK=1"
@@ -1129,10 +1131,10 @@ if !errorlevel! equ 0 (
     set "FFMPEG_OK=1"
     for /f "tokens=3" %%V in ('ffmpeg -version 2^>nul ^| findstr /b /c:"ffmpeg version"') do set "FFMPEG_VER=%%V"
 )
-where deno >nul 2>&1
+where qjs >nul 2>&1
 if !errorlevel! equ 0 (
-    set "DENO_OK=1"
-    for /f "tokens=2" %%V in ('deno --version 2^>nul ^| findstr /b /c:"deno"') do set "DENO_VER=%%V"
+    qjs -e "1+1" >nul 2>&1
+    if !errorlevel! equ 0 (set "QJS_OK=1" & set "QJS_VER=ready")
 )
 python -c "import sys" >nul 2>&1
 if !errorlevel! equ 0 (
@@ -1150,8 +1152,27 @@ if !errorlevel! equ 0 set "POT_RUNNING=1"
 exit /b
 
 :REFRESH_PATH
-for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "[Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'))" 2^>nul`) do set "PATH=%%P"
+for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "[Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'))" 2^>nul`) do set "PATH=!CFG_DIR!\bin;%%P"
+if not defined PATH set "PATH=!CFG_DIR!\bin;%PATH%"
 exit /b
+
+:INSTALL_QJS
+set "QJS_DIR=!CFG_DIR!\bin"
+if not exist "!QJS_DIR!" mkdir "!QJS_DIR!" >nul 2>&1
+set "QJS_URL=https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-windows-x86_64.exe"
+if /i "!PROCESSOR_ARCHITECTURE!"=="x86" if not defined PROCESSOR_ARCHITEW6432 set "QJS_URL=https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-windows-x86.exe"
+echo(!cC!   !P_ARR! Installing portable QuickJS-NG...!c0!
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -Uri '!QJS_URL!' -OutFile '!QJS_DIR!\qjs.exe'; & '!QJS_DIR!\qjs.exe' -e '1+1' | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'QuickJS test failed' }" >nul 2>&1
+if exist "!QJS_DIR!\qjs.exe" (
+    set "PATH=!QJS_DIR!;%PATH%"
+    qjs -e "1+1" >nul 2>&1
+    if !errorlevel! equ 0 (
+        echo(!cG!   [OK] QuickJS installed locally.!c0!
+        exit /b 0
+    )
+)
+echo(!cR!   [!] QuickJS download or startup failed. Check internet connection.!c0!
+exit /b 1
 
 :AUTO_INSTALL
 where winget >nul 2>&1
@@ -1163,7 +1184,7 @@ if errorlevel 1 (
 if "!YTDLP_OK!"=="0"  winget install -e --id yt-dlp.yt-dlp --silent --accept-source-agreements --accept-package-agreements
 if "!ARIA_OK!"=="0"   winget install -e --id aria2.aria2 --silent --accept-source-agreements --accept-package-agreements
 if "!FFMPEG_OK!"=="0" winget install -e --id Gyan.FFmpeg --silent --accept-source-agreements --accept-package-agreements
-if "!DENO_OK!"=="0"   winget install -e --id DenoLand.Deno --silent --accept-source-agreements --accept-package-agreements
+if "!QJS_OK!"=="0" call :INSTALL_QJS
 call :REFRESH_PATH
 call :PROBE
 echo.
