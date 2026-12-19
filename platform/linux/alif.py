@@ -264,7 +264,7 @@ class Engine:
             if self.config.data["rate"]:
                 args.append(f"--max-overall-download-limit={self.config.data['rate']}")
             if filename:
-                args += ["-o", filename]
+                args += ["-o", safe_filename(filename)]
             args.append(url)
             rc = subprocess.run(args).returncode
             if rc == 0:
