@@ -2,7 +2,7 @@
 
 ## Passed
 
-- 12 Python unit tests covering URL validation, safe filenames, config defaults and validation, task storage, platform detection, version comparison, and SHA-256 verification
+- 13 Python unit tests covering URL validation, safe filenames, config defaults and malformed fallback, task storage, platform detection, version comparison, and SHA-256 verification
 - Python compilation for shared core, Linux application, installer, uninstaller, tests, and combined installer
 - Termux shell syntax after CRLF normalization
 - Linux CLI `--version`

@@ -61,9 +61,14 @@ class Config:
             self.data.update(loaded)
             self.validate()
         except json.JSONDecodeError as exc:
-            backup = self.path.with_suffix(".json.bak")
-            backup.write_text(self.path.read_text(encoding="utf-8"), encoding="utf-8")
-            raise ConfigError(f"invalid JSON; backup saved at {backup}") from exc
+            try:
+                backup = self.path.with_suffix(".json.bak")
+                backup.write_text(self.path.read_text(encoding="utf-8"), encoding="utf-8")
+            except OSError:
+                pass
+            self.data = deepcopy(DEFAULTS)
+            if not self.data["main_dir"]:
+                self.data["main_dir"] = str(Path.home() / "Downloads" / "ALIF")
         except OSError as exc:
             raise ConfigError(str(exc)) from exc
 

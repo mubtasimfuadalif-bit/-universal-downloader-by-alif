@@ -67,6 +67,14 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 config.validate()
 
+    def test_malformed_json_falls_back_and_backs_up(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text("{broken", encoding="utf-8")
+            config = Config(path)
+            self.assertEqual(config.data["threads"], 16)
+            self.assertTrue(path.with_suffix(".json.bak").is_file())
+
 
 class TaskStoreTest(unittest.TestCase):
     def test_create_update_and_list(self) -> None:
