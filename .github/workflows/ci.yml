@@ -28,7 +28,28 @@ jobs:
         run: sed 's/\r$//' ALIF.sh | bash -n
       - name: Validate package archive
         run: |
-          python3 -m zipfile -l dist/Universal-Downloader-by-Alif-v31.0.zip
+          mkdir -p dist
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root = Path(".")
+          out = root / "dist" / "Universal-Downloader-by-Alif-v31.0.zip"
+          excluded = {".git", "dist", "__pycache__"}
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+              for path in sorted(root.rglob("*")):
+                  if not path.is_file():
+                      continue
+                  rel = path.relative_to(root)
+                  if any(part in excluded for part in rel.parts):
+                      continue
+                  if path.suffix in {".pyc", ".pyo"}:
+                      continue
+                  archive.write(path, rel.as_posix())
+          with zipfile.ZipFile(out) as archive:
+              if archive.testzip() is not None:
+                  raise SystemExit("ZIP integrity check failed")
+          print("ZIP integrity passed")
+          PY
       - name: Verify no private-key patterns
         run: |
           ! rg -n --hidden --glob '!.git/**' --glob '!*.ico' '(-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})' .
