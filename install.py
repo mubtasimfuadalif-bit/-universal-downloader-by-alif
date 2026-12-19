@@ -1,128 +1,303 @@
+#!/usr/bin/env python3
+"""
+Universal Downloader by Alif - cross-platform installer.
+
+Usage:
+  Windows:  python inst.py
+  Termux:   python inst.py
+  Linux:    python3 inst.py
+"""
+
+from __future__ import annotations
+
 import os
-import sys
 import platform
+import shutil
 import subprocess
+import sys
 import urllib.request
+import urllib.error
+from pathlib import Path
 
-BAT_URL = "https://github.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/raw/refs/heads/main/ALIF.bat"
-SH_URL = "https://github.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/raw/refs/heads/main/ALIF.sh"
-ICON_URL = "https://github.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/raw/refs/heads/main/ALIF.ico"
 
-def run_cmd(cmd):
-    print(f"[*] Executing: {cmd}")
+VERSION = "30.0"
+REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
+RAW = f"https://raw.githubusercontent.com/{REPO}/refs/heads/main"
+BAT_URL = f"{RAW}/ALIF.bat"
+SH_URL = f"{RAW}/ALIF.sh"
+LINUX_URL = f"{RAW}/platform/linux/alif.py"
+ICON_URL = f"{RAW}/ALIF.ico"
+LINUX_ICON_URL = f"{RAW}/assets/icons/alif.svg"
+
+
+def run(command: list[str], check: bool = False) -> bool:
+    print("[*] Executing:", " ".join(command))
     try:
-        subprocess.run(cmd, shell=True)
-    except Exception as e:
-        print(f"[!] Error executing: {e}")
-
-def download_file(url, filename):
-    print(f"[*] Downloading {filename}...")
-    try:
-        urllib.request.urlretrieve(url, filename)
-        print(f"[+] {filename} downloaded successfully.")
-        return True
-    except Exception as e:
-        print(f"[!] Download failed: {e}")
+        result = subprocess.run(command, check=False)
+        if check and result.returncode != 0:
+            return False
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"[!] Command failed: {exc}")
         return False
 
 
+def download(url: str, destination: Path) -> bool:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    print(f"[*] Downloading {destination.name}...")
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            destination.write_bytes(response.read())
+        print(f"[+] {destination.name} downloaded.")
+        return True
+    except (OSError, urllib.error.URLError) as exc:
+        print(f"[!] Download failed: {exc}")
+        return False
 
-def install_windows():
-    print("\n[+] Windows Detected. Starting Setup...")
-    print("\n[*] Checking Dependencies (yt-dlp, aria2, ffmpeg, QuickJS)...")
-    run_cmd("winget install -e --id yt-dlp.yt-dlp --silent --accept-source-agreements --accept-package-agreements")
-    run_cmd("winget install -e --id aria2.aria2 --silent --accept-source-agreements --accept-package-agreements")
-    run_cmd("winget install -e --id Gyan.FFmpeg --silent --accept-source-agreements --accept-package-agreements")
 
-    if not download_file(BAT_URL, "ALIF_CYBER.bat"):
-        print("[!] Failed to download main script. Aborting.")
-        sys.exit(1)
+def command_available(command: str) -> bool:
+    return shutil.which(command) is not None
 
-    print("\n[*] Downloading ALIF Logo...")
-    icon_path = os.path.abspath("ALIF.ico")
-    has_icon = download_file(ICON_URL, icon_path)
 
-    print("\n[*] Creating Desktop Shortcut...")
-    target_path = os.path.abspath("ALIF_CYBER.bat")
-    
-    ps_code = f"""
-    $WshShell = New-Object -comObject WScript.Shell
-    $DesktopPath = [Environment]::GetFolderPath('Desktop')
-    $Shortcut = $WshShell.CreateShortcut("$DesktopPath\\ALIF CYBER.lnk")
-    $Shortcut.TargetPath = "{target_path}"
-    $Shortcut.WorkingDirectory = "{os.path.dirname(target_path)}"
-    """
-    
+def detect_platform() -> str:
+    if "TERMUX_VERSION" in os.environ or "/com.termux/" in str(Path.home()):
+        return "termux"
+    if platform.system() == "Windows":
+        return "windows"
+    if platform.system() == "Linux":
+        os_release = Path("/etc/os-release")
+        release = os_release.read_text(encoding="utf-8").lower() if os_release.is_file() else ""
+        if "linux mint" in release:
+            return "linux-mint"
+        if "debian" in release or "ubuntu" in release:
+            return "debian-linux"
+        return "linux"
+    return platform.system().lower()
+
+
+def install_windows() -> int:
+    print("\n[+] Windows detected. Starting setup...")
+
+    for package in (
+        "yt-dlp.yt-dlp",
+        "aria2.aria2",
+        "Gyan.FFmpeg",
+    ):
+        run([
+            "winget",
+            "install",
+            "-e",
+            "--id",
+            package,
+            "--silent",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+        ])
+
+    bat = Path.cwd() / "ALIF_CYBER.bat"
+    if not download(BAT_URL, bat):
+        return 1
+
+    ico = Path.cwd() / "ALIF.ico"
+    has_icon = download(ICON_URL, ico)
+
+    desktop = Path(os.environ.get("USERPROFILE", Path.home())) / "Desktop"
+    if not desktop.is_dir():
+        desktop = Path.home() / "Desktop"
+    shortcut = desktop / "ALIF CYBER.lnk"
+
+    ps_script = desktop.parent / "create_alif_shortcut.ps1"
+    ps = [
+        "$WshShell = New-Object -ComObject WScript.Shell",
+        f'$Shortcut = $WshShell.CreateShortcut("{shortcut}")',
+        f'$Shortcut.TargetPath = "{bat}"',
+        f'$Shortcut.WorkingDirectory = "{bat.parent}"',
+    ]
     if has_icon:
-        ps_code += f'$Shortcut.IconLocation = "{icon_path}"\n'
-        
-    ps_code += "$Shortcut.Save()\n"
+        ps.append(f'$Shortcut.IconLocation = "{ico}"')
+    ps.append("$Shortcut.Save()")
 
-    temp_ps1 = os.path.join(os.environ['TEMP'], 'create_alif_shortcut.ps1')
-    with open(temp_ps1, 'w', encoding='utf-8') as f:
-        f.write(ps_code)
-        
-    run_cmd(f'powershell -ExecutionPolicy Bypass -File "{temp_ps1}"')
-    
-    if os.path.exists(temp_ps1):
-        os.remove(temp_ps1)
+    ps_script.write_text("\n".join(ps) + "\n", encoding="utf-8")
+    run([
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(ps_script),
+    ])
+    ps_script.unlink(missing_ok=True)
 
-    print("\n[✅] INSTALLATION COMPLETE! Check your Desktop for 'ALIF CYBER'.")
+    print("\n[+] INSTALLATION COMPLETE")
+    print("[+] Check your Desktop for 'ALIF CYBER'.")
+    print("[+] To update the application, run this installer again.")
+    return 0
 
-def install_termux():
-    print("\n[+] Termux (Android) Detected. Starting Setup...")
-    print("\n[*] Installing Dependencies (yt-dlp, aria2, ffmpeg, python, QuickJS)...")
-    run_cmd("pkg update -y")
-    run_cmd("pkg install yt-dlp aria2 ffmpeg python quickjs-ng termux-api -y")
 
-    home_dir = os.path.expanduser("~")
-    script_path = os.path.join(home_dir, "alif.sh")
-    if not download_file(SH_URL, script_path):
-        print("[!] Failed to download main script. Aborting.")
-        sys.exit(1)
+def install_termux() -> int:
+    print("\n[+] Termux detected. Starting setup...")
 
-    # Line Ending (CRLF) ফিক্স করা হচ্ছে
-    run_cmd(f"sed -i 's/\\r$//' {script_path!r}")
-    run_cmd(f"chmod +x {script_path!r}")
+    run(["pkg", "update", "-y"])
+    run(["pkg", "install", "-y", "yt-dlp", "aria2", "ffmpeg", "python", "quickjs-ng", "termux-api"])
 
-    print("\n[*] Setting up global terminal command...")
-    prefix = os.environ.get('PREFIX', '/data/data/com.termux/files/usr')
-    bin_dir = os.path.join(prefix, 'bin')
-    wrapper_path = os.path.join(bin_dir, 'alif')
-    
-    # র‍্যাপার ফাইলে অটো-ফিক্স কমান্ড যুক্ত করা হলো
-    with open(wrapper_path, 'w') as f:
-        f.write('#!/data/data/com.termux/files/usr/bin/bash\n')
-        f.write('if [ -f "$HOME/alif.sh" ]; then\n')
-        f.write('  sed -i "s/\\r$//" "$HOME/alif.sh"\n')
-        f.write('fi\n')
-        f.write('bash "$HOME/alif.sh" "$@"\n')
-        
-    run_cmd(f"chmod +x {wrapper_path}")
-    print("[+] Added global 'alif' command successfully.")
+    home = Path.home()
+    script = home / "alif.sh"
+    if not download(SH_URL, script):
+        return 1
 
-    print("\n[*] Creating Home Screen Shortcut (Termux:Widget)...")
-    shortcut_dir = os.path.expanduser("~/.shortcuts")
-    if not os.path.exists(shortcut_dir):
-        os.makedirs(shortcut_dir)
-    
-    run_cmd(f"cp {script_path!r} {os.path.join(shortcut_dir, 'alif.sh')!r}")
-    run_cmd(f"chmod +x {os.path.join(shortcut_dir, 'alif.sh')!r}")
+    script.write_text(script.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n"), encoding="utf-8")
+    script.chmod(0o755)
 
-    print("\n[✅] INSTALLATION COMPLETE!")
-    print("👉 To start the tool, just open Termux and type: alif")
+    prefix = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
+    bin_dir = prefix / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    wrapper = bin_dir / "alif"
+    wrapper.write_text(
+        "#!/data/data/com.termux/files/usr/bin/bash\n"
+        'exec bash "$HOME/alif.sh" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+
+    shortcut_dir = home / ".shortcuts"
+    shortcut_dir.mkdir(parents=True, exist_ok=True)
+    shortcut = shortcut_dir / "alif.sh"
+    shutil.copy2(script, shortcut)
+    shortcut.chmod(0o755)
+
+    print("\n[+] INSTALLATION COMPLETE")
+    print("[+] Open Termux and type: alif")
+    return 0
+
+
+def install_linux(platform_name: str) -> int:
+    print(f"\n[+] {platform_name} detected. Starting simple Linux setup...")
+
+    if platform_name not in ("linux-mint", "debian-linux", "linux"):
+        print(f"[!] Unsupported Linux platform: {platform_name}")
+        return 2
+
+    if not command_available("python3"):
+        print("[!] Python 3 is required.")
+        return 127
+
+    missing = [
+        package
+        for package, command in (
+            ("yt-dlp", "yt-dlp"),
+            ("aria2", "aria2c"),
+            ("ffmpeg", "ffmpeg"),
+        )
+        if not command_available(command)
+    ]
+
+    if missing:
+        print("\n[*] Missing packages:", ", ".join(missing))
+        answer = input("Install them with apt? [Y/n]: ").strip().lower()
+        if answer not in ("n", "no"):
+            if not command_available("apt-get"):
+                print("[!] apt-get is unavailable. Install yt-dlp, aria2, and ffmpeg manually.")
+                return 127
+            if not run(["sudo", "apt-get", "update"]):
+                print("[!] apt package update failed.")
+                return 1
+            if not run(["sudo", "apt-get", "install", "-y", *missing]):
+                print("[!] apt package installation failed.")
+                return 1
+
+    home = Path.home()
+    data_dir = home / ".local" / "share" / "alif"
+    bin_dir = home / ".local" / "bin"
+    applications_dir = home / ".local" / "share" / "applications"
+    icon_dir = home / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps"
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    applications_dir.mkdir(parents=True, exist_ok=True)
+    icon_dir.mkdir(parents=True, exist_ok=True)
+
+    app = data_dir / "alif.py"
+    if not download(LINUX_URL, app):
+        return 1
+    app.chmod(0o755)
+
+    icon = icon_dir / "alif.svg"
+    download(LINUX_ICON_URL, icon)
+    if not icon.is_file():
+        icon = Path("/usr/share/pixmaps/python3.xpm")
+
+    wrapper = bin_dir / "alif"
+    wrapper.write_text(
+        "#!/usr/bin/env bash\n"
+        'exec python3 "$HOME/.local/share/alif/alif.py" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+
+    desktop_file = applications_dir / "alif-cyber.desktop"
+    desktop_file.write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=ALIF CYBER Engine\n"
+        "Comment=Universal media and file downloader\n"
+        f"Exec=python3 \"{app}\" %U\n"
+        "Terminal=true\n"
+        "Categories=Network;AudioVideo;\n"
+        "Keywords=downloader;yt-dlp;aria2;torrent;media;\n"
+        "StartupNotify=true\n"
+        f"Icon={icon}\n",
+        encoding="utf-8",
+    )
+    desktop_file.chmod(0o755)
+
+    desktop_dir = home / "Desktop"
+    if desktop_dir.is_dir():
+        desktop_shortcut = desktop_dir / "alif-cyber.desktop"
+        shutil.copy2(desktop_file, desktop_shortcut)
+        desktop_shortcut.chmod(0o755)
+
+    profile = home / ".profile"
+    marker = "# Added by ALIF CYBER Engine"
+    profile_text = profile.read_text(encoding="utf-8") if profile.is_file() else ""
+    if marker not in profile_text:
+        with profile.open("a", encoding="utf-8") as handle:
+            handle.write("\n" + marker + "\n")
+            handle.write('export PATH="$HOME/.local/bin:$PATH"\n')
+
+    print("\n[+] INSTALLATION COMPLETE")
+    print("[+] Open Cinnamon's application menu and launch 'ALIF CYBER Engine'.")
+    print("[+] Terminal command: alif")
+    print("[+] If 'alif' is not found, run:")
+    print('    export PATH="$HOME/.local/bin:$PATH"')
+    print("[+] Run this installer again to update safely.")
+    return 0
+
+
+def main() -> int:
+    os.system("cls" if os.name == "nt" else "clear")
+    print("==================================================")
+    print("     ALIF CYBER ENGINE - UNIVERSAL INSTALLER")
+    print(f"                  QUICKJS EDITION v{VERSION}")
+    print("==================================================")
+
+    platform_name = detect_platform()
+    print(f"[*] Detected platform: {platform_name}")
+
+    if platform_name == "windows":
+        return install_windows()
+    if platform_name == "termux":
+        return install_termux()
+    if platform_name in ("linux-mint", "debian-linux", "linux"):
+        return install_linux(platform_name)
+
+    print(f"[!] Unsupported platform: {platform_name}")
+    print("Supported platforms: Windows, Linux Mint/Debian/Ubuntu, and Termux.")
+    return 2
+
 
 if __name__ == "__main__":
-    os.system('cls' if os.name == 'nt' else 'clear')
-    print("==================================================")
-    print("     ALIF CYBER ENGINE - UNIVERSAL INSTALLER      ")
-    print("==================================================")
-
-    os_type = platform.system()
-    
-    if os_type == "Windows":
-        install_windows()
-    elif os_type in ("Linux", "Android"):
-        install_termux()
-    else:
-        print(f"[!] Unsupported OS: {os_type}")
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("\n[!] Installation cancelled.")
+        raise SystemExit(130)
