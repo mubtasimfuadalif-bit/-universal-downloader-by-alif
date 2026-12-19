@@ -10,11 +10,22 @@ import shutil
 import subprocess
 import sys
 import urllib.request
+import urllib.error
 from pathlib import Path
 from typing import Iterable
 
+app_root = Path(__file__).resolve().parent
+sys.path.insert(0, str(app_root))
+sys.path.insert(0, str(app_root.parents[1] if app_root.name == "linux" else app_root))
+from core.configuration import Config as SharedConfig
+from core.history import TaskStore
+from core.runtime import RuntimeProbe
+from core.utilities import safe_output_path, safe_filename, validate_url
+from core.diagnostics import diagnostic_report
+from core.update import check_github_release, version_tuple
 
-VERSION = "30.0"
+
+VERSION = "31.0"
 OFFICIAL_REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
 RAW_VERSION_URL = (
     "https://raw.githubusercontent.com/"
@@ -30,57 +41,9 @@ def xdg_data_home() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
 
 
-class Config:
-    def __init__(self) -> None:
-        self.path = xdg_config_home() / "alif" / "config.json"
-        self.data = self.defaults()
-        if self.path.is_file():
-            try:
-                loaded = json.loads(self.path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    self.data.update(loaded)
-            except (json.JSONDecodeError, OSError) as exc:
-                print(f"[ALIF] Warning: could not read config: {exc}")
-                print(f"[ALIF] Using defaults; existing file left untouched: {self.path}")
-
-    @staticmethod
-    def defaults() -> dict:
-        base = Path.home() / "Downloads" / "ALIF"
-        return {
-            "main_dir": str(base),
-            "threads": 16,
-            "splits": 16,
-            "fragments": 8,
-            "proxy": "",
-            "cookies": "",
-            "impersonate": "chrome",
-            "rate": "",
-            "force_ipv4": False,
-            "sleep": 0,
-            "compat": True,
-            "subs": False,
-            "metadata": True,
-            "thumbnail": True,
-            "chapters": True,
-            "sponsorblock": False,
-            "archive": False,
-            "auto_open": True,
-            "notify": True,
-            "auto_update": True,
-            "update_channel": "stable",
-            "language": "EN",
-        }
-
-    def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(self.data, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(self.path)
-
+class Config(SharedConfig):
     def dir(self, name: str) -> Path:
-        path = Path(self.data["main_dir"]).expanduser() / name
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+        return self.directory(name)
 
 
 class Engine:
@@ -88,6 +51,7 @@ class Engine:
         self.config = config
         self.history = xdg_config_home() / "alif" / "history.log"
         self.history.parent.mkdir(parents=True, exist_ok=True)
+        self.tasks = TaskStore(xdg_config_home() / "alif" / "tasks.json")
 
     @staticmethod
     def command_version(command: str) -> str:
@@ -107,16 +71,10 @@ class Engine:
             return "ready"
 
     def dependencies(self) -> dict[str, tuple[bool, str]]:
-        mapping = {
-            "yt-dlp": "yt-dlp",
-            "aria2c": "aria2c",
-            "ffmpeg": "ffmpeg",
-            "qjs": "qjs",
-            "python3": "python3",
-        }
+        statuses = RuntimeProbe().dependencies()
         return {
-            label: (bool(shutil.which(command)), self.command_version(command))
-            for label, command in mapping.items()
+            name: (status.installed, status.version)
+            for name, status in statuses.items()
         }
 
     def log(self, kind: str, status: str, url: str) -> None:
@@ -187,12 +145,19 @@ class Engine:
         playlist_items: str = "",
         clip_args: Iterable[str] = (),
     ) -> int:
+        try:
+            url = validate_url(url)
+        except ValueError as exc:
+            print(f"[ALIF] ERROR: {exc}")
+            return 2
         if not shutil.which("yt-dlp"):
             print("[ALIF] ERROR: yt-dlp is missing.")
             print("Install it with: sudo apt install yt-dlp")
             return 127
 
         target = self.config.dir("Audios" if mode in ("mp3", "m4a", "opus") else "Videos")
+        task = self.tasks.create("media", url, str(target))
+        self.tasks.update(task["id"], status="running", attempts=1)
         tag = {"mp3": "[MP3]", "m4a": "[M4A]", "opus": "[Audio]"}.get(mode, "")
         if playlist:
             template = str(target / "%(playlist_title|Playlist)s" / "%(playlist_index)03d - %(title).120s %(ext)s")
@@ -248,6 +213,7 @@ class Engine:
             except KeyboardInterrupt:
                 print("\n[ALIF] Download interrupted.")
                 self.log(f"media/{mode}", "INTERRUPTED", url)
+                self.tasks.update(task["id"], status="interrupted", exit_code=130)
                 return 130
             if last_rc == 0:
                 break
@@ -258,13 +224,23 @@ class Engine:
         else:
             print(f"\n[ALIF] Download completed successfully.\nSaved in: {target}")
             self.log(f"media/{mode}", "OK", url)
+            self.tasks.update(task["id"], status="completed", exit_code=0)
             if self.config.data["auto_open"]:
                 self.open_folder(target)
+        if last_rc != 0:
+            self.tasks.update(task["id"], status="failed", exit_code=last_rc)
         return last_rc
 
     def direct_file(self, url: str, filename: str = "") -> int:
+        try:
+            url = validate_url(url)
+        except ValueError as exc:
+            print(f"[ALIF] ERROR: {exc}")
+            return 2
         aria2 = shutil.which("aria2c")
         target = self.config.dir("Files")
+        task = self.tasks.create("file", url, str(target))
+        self.tasks.update(task["id"], status="running", attempts=1)
         if aria2:
             args = [
                 aria2,
@@ -293,6 +269,7 @@ class Engine:
             rc = subprocess.run(args).returncode
             if rc == 0:
                 self.log("file", "OK", url)
+                self.tasks.update(task["id"], status="completed", exit_code=0)
                 if self.config.data["auto_open"]:
                     self.open_folder(target)
                 return 0
@@ -300,19 +277,36 @@ class Engine:
         curl = shutil.which("curl")
         if not curl:
             print("[ALIF] ERROR: neither aria2c nor curl is available.")
+            self.tasks.update(task["id"], status="failed", exit_code=127)
             return 127
-        output = filename or Path(urllib.request.urlparse(url).path).name or "ALIF_Download.bin"
-        rc = subprocess.run([curl, "-L", "-C", "-", "--retry", "5", "-o", str(target / output), url]).returncode
+        output = safe_filename(filename or Path(urllib.request.urlparse(url).path).name)
+        output_path = safe_output_path(target, output)
+        rc = subprocess.run([curl, "-L", "-C", "-", "--retry", "5", "-o", str(output_path), url]).returncode
         status = "OK" if rc == 0 else "FAIL"
         self.log("file", status, url)
+        self.tasks.update(task["id"], status="completed" if rc == 0 else "failed", exit_code=rc)
         return rc
 
     def torrent(self, source: str) -> int:
+        if source.startswith("magnet:?") or source.lower().startswith(("http://", "https://")):
+            try:
+                source = validate_url(source)
+            except ValueError as exc:
+                print(f"[ALIF] ERROR: {exc}")
+                return 2
+        else:
+            path = Path(source).expanduser()
+            if not path.is_file():
+                print(f"[ALIF] ERROR: torrent file not found: {path}")
+                return 2
+            source = str(path.resolve())
         aria2 = shutil.which("aria2c")
         if not aria2:
             print("[ALIF] ERROR: aria2c is required for torrents.")
             return 127
         target = self.config.dir("Torrents")
+        task = self.tasks.create("torrent", source, str(target))
+        self.tasks.update(task["id"], status="running", attempts=1)
         args = [
             aria2,
             "--seed-time=0",
@@ -328,6 +322,7 @@ class Engine:
         args.append(source)
         rc = subprocess.run(args).returncode
         self.log("torrent", "OK" if rc == 0 else "FAIL", source)
+        self.tasks.update(task["id"], status="completed" if rc == 0 else "failed", exit_code=rc)
         return rc
 
     def batch(self, path: str, media_mode: bool) -> int:
@@ -437,17 +432,15 @@ def check_dependencies(engine: Engine) -> None:
 
 def check_update() -> int:
     try:
-        with urllib.request.urlopen(RAW_VERSION_URL, timeout=8) as response:
-            remote = response.read().decode("utf-8").strip()
-    except OSError as exc:
+        update = check_github_release(OFFICIAL_REPO, VERSION)
+    except (OSError, json.JSONDecodeError, urllib.error.URLError) as exc:
         print(f"[ALIF] Update check failed: {exc}")
         return 1
-    if remote == VERSION:
+    if not update.available:
         print(f"[ALIF] ALIF is up to date (v{VERSION}).")
         return 0
-    print(f"[ALIF] Update available: v{VERSION} -> v{remote}")
-    print("Download verified source through the official GitHub repository:")
-    print(f"https://github.com/{OFFICIAL_REPO}/releases")
+    print(f"[ALIF] Update available: v{VERSION} -> v{update.latest}")
+    print(f"[ALIF] Official release: {update.url}")
     return 3
 
 
@@ -493,7 +486,7 @@ def main_menu(engine: Engine) -> int:
     config = engine.config
     while True:
         print("\n==============================================================")
-        print("             ALIF CYBER ENGINE  //  V30.0")
+        print("             ALIF CYBER ENGINE  //  V31.0")
         print("==============================================================")
         print("  [1] Media Download")
         print("  [2] Playlist / Channel Download")
@@ -508,6 +501,7 @@ def main_menu(engine: Engine) -> int:
         print("  [T] Torrent / Magnet")
         print("  [E] Extras")
         print("  [S] Settings  [U] Update  [C] Contact  [0] Exit")
+        print("  [Q] Queue  [D] Diagnostics")
         choice = ask("\n[ALIF] command: ").strip().upper()
 
         if choice == "0":
@@ -582,6 +576,15 @@ def main_menu(engine: Engine) -> int:
             settings(config)
         elif choice == "U":
             check_update()
+        elif choice == "Q":
+            tasks = engine.tasks.list()
+            if not tasks:
+                print("[ALIF] Download queue is empty.")
+            else:
+                for task in tasks[-20:]:
+                    print(f"{task['status']:<10} {task['kind']:<8} {task['source']} -> {task['destination']}")
+        elif choice == "D":
+            print(json.dumps(diagnostic_report(VERSION), indent=2))
         elif choice == "C":
             print("Telegram: @Mubtasim_Fuad_Alif")
             print("Facebook: https://web.facebook.com/mubtasim.fuad.alif.2027")
@@ -590,7 +593,7 @@ def main_menu(engine: Engine) -> int:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="ALIF CYBER ENGINE v30.0")
+    parser = argparse.ArgumentParser(description="ALIF CYBER ENGINE v31.0")
     parser.add_argument("--download", metavar="URL", help="Download a media URL")
     parser.add_argument("--file", metavar="URL", help="Download a direct file URL")
     parser.add_argument("--torrent", metavar="SOURCE", help="Download a magnet link or torrent")
@@ -601,6 +604,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--diagnose", action="store_true")
     parser.add_argument("--check-update", action="store_true")
     parser.add_argument("--config", action="store_true", help="Print configuration path")
+    parser.add_argument("--diagnostics", action="store_true", help="Print safe diagnostic information")
+    parser.add_argument("--queue", action="store_true", help="Show persisted download queue")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     return parser.parse_args()
 
 
@@ -611,6 +617,17 @@ def main() -> int:
 
     if args.config:
         print(config.path)
+        return 0
+    if args.diagnostics:
+        print(json.dumps(diagnostic_report(VERSION), indent=2))
+        return 0
+    if args.queue:
+        tasks = engine.tasks.list()
+        if not tasks:
+            print("[ALIF] Download queue is empty.")
+            return 0
+        for task in tasks[-50:]:
+            print(json.dumps(task, ensure_ascii=False))
         return 0
     if args.check_update:
         return check_update()

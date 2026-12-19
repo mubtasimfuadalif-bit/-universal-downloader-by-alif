@@ -13,7 +13,7 @@ from pathlib import Path
 
 APP_NAME = "ALIF CYBER Engine"
 COMMAND = "alif"
-VERSION = "30.0"
+VERSION = "31.0"
 
 
 def run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -102,6 +102,12 @@ def copy_application() -> tuple[Path, Path]:
     app = data_dir / "alif.py"
     shutil.copy2(source, app)
     app.chmod(0o755)
+
+    source_core = root / "core"
+    target_core = data_dir / "core"
+    if target_core.exists():
+        shutil.rmtree(target_core)
+    shutil.copytree(source_core, target_core)
 
     wrapper = bin_dir / COMMAND
     wrapper.write_text(

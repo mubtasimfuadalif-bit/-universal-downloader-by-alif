@@ -1,5 +1,9 @@
 # Dependency and Feature Map
 
+## v31.0 shared core
+
+The Linux implementation now uses shared modules for configuration, platform/runtime detection, URL/path safety, task history, update checks, and diagnostics. The Windows BAT and Termux Bash implementations remain reference implementations and platform-specific runtime adapters.
+
 ## Before v30.0
 
 | Dependency | Windows | Termux | Purpose |
@@ -25,6 +29,18 @@
 | curl | Recommended | Direct-file fallback |
 | QuickJS-NG (`qjs`) | Optional | Pass-through `yt-dlp` JavaScript runtime |
 | Cinnamon/xdg desktop support | Recommended | Native application menu and desktop launcher |
+
+## v31.0 comparison
+
+| Area | v30.0 | v31.0 |
+|---|---|---|
+| Linux architecture | One standalone 650-line prototype | Small shared core plus Linux application |
+| Configuration | JSON with limited validation | Schema ranges/types and atomic writes |
+| Download state | History log only | Persistent task/queue JSON |
+| URL safety | Basic checks | Central URL and output path validation |
+| Diagnostics | Dependency list | Structured OS, architecture, runtime, and dependency report |
+| Updates | Raw version text | GitHub Releases API with version comparison |
+| Tests | No automated suite | 12 stdlib unit tests |
 
 ## Removed
 

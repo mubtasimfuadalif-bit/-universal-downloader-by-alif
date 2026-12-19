@@ -1,6 +1,6 @@
 # ALIF CYBER ENGINE — Universal Downloader
 
-**Release: v30.0**
+**Release: v31.0**
 
 ALIF CYBER ENGINE is a cross-platform terminal downloader for Windows, Android/Termux, and Linux desktops. It uses `yt-dlp` for media and playlists, `aria2c` for direct files and torrents, and FFmpeg for conversion and merging.
 
@@ -18,6 +18,12 @@ ALIF CYBER ENGINE is a cross-platform terminal downloader for Windows, Android/T
 - Proxies, cookies, browser impersonation, rate limiting, IPv4 forcing, and SponsorBlock
 - English/Banglish interface on existing Windows and Termux builds
 - Linux Mint/Cinnamon native application menu and desktop launchers
+- Persistent download queue and task history
+- Validated configuration with atomic JSON writes
+- Safe URL and output filename validation
+- JSON diagnostic report
+- GitHub API release update checks
+- Standard-library unit tests and GitHub Actions CI
 
 ## Linux Mint / Ubuntu Installation
 
@@ -79,6 +85,9 @@ alif --batch ~/links.txt --batch-mode media
 alif --diagnose
 alif --check-update
 alif --config
+alif --diagnostics
+alif --queue
+alif --version
 ```
 
 Quality values are `1` through `8` for 144p–4K/Best, `9` for MP3, `a` for M4A, and `o` for Opus.
@@ -86,6 +95,7 @@ Quality values are `1` through `8` for 144p–4K/Best, `9` for MP3, `a` for M4A,
 ### Linux paths
 
 - Application: `~/.local/share/alif/alif.py`
+- Shared core: `~/.local/share/alif/core/`
 - Terminal command: `~/.local/bin/alif`
 - Launcher: `~/.local/share/applications/alif-cyber.desktop`
 - Configuration: `~/.config/alif/config.json`
@@ -209,6 +219,6 @@ Cinnamon may ask for confirmation the first time a launcher is run. Allow execut
 
 ## Compatibility
 
-The Windows `.bat` and Termux `.sh` implementations remain in the repository. v30.0 updates their version to `30.0` and keeps their existing behavior and external dependencies.
+The Windows `.bat` and Termux `.sh` implementations remain in the repository. v31.0 preserves their existing behavior and updates their version identifier.
 
 Windows and Termux require manual verification in their native environments before release sign-off. Linux functionality can be tested on Linux Mint or Debian-derived systems.

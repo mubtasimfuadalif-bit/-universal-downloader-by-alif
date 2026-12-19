@@ -1,5 +1,18 @@
 # Changelog
 
+## v31.0
+
+- Added a shared Python core for configuration, runtime detection, URL/path validation, task history, update checks, and diagnostics.
+- Added persistent download queue and task state.
+- Added strict configuration validation and atomic JSON writes.
+- Added safe URL and output filename validation.
+- Added structured Linux diagnostics and queue CLI commands.
+- Added GitHub release API update checks.
+- Fixed Linux standalone installation to install shared core modules with the application.
+- Added unit tests and GitHub Actions CI.
+- Updated Windows and Termux version identifiers to v31.0.
+- Preserved existing Windows and Termux download implementations.
+
 ## v30.0
 
 - Added Linux Mint/Cinnamon-native application support.
