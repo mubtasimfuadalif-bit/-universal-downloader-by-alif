@@ -20,9 +20,9 @@ import urllib.error
 from pathlib import Path
 
 
-VERSION = "30.0"
+VERSION = "31.0"
 REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
-RAW = f"https://raw.githubusercontent.com/{REPO}/refs/heads/main"
+RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.0"
 BAT_URL = f"{RAW}/ALIF.bat"
 SH_URL = f"{RAW}/ALIF.sh"
 LINUX_URL = f"{RAW}/platform/linux/alif.py"
@@ -220,6 +220,22 @@ def install_linux(platform_name: str) -> int:
     if not download(LINUX_URL, app):
         return 1
     app.chmod(0o755)
+
+    for core_file in (
+        "configuration.py",
+        "platform.py",
+        "runtime.py",
+        "utilities.py",
+        "history.py",
+        "update.py",
+        "diagnostics.py",
+        "__init__.py",
+    ):
+        destination = data_dir / "core"
+        destination.mkdir(parents=True, exist_ok=True)
+        url = f"{RAW}/core/{core_file}"
+        if not download(url, destination / core_file):
+            return 1
 
     icon = icon_dir / "alif.svg"
     download(LINUX_ICON_URL, icon)

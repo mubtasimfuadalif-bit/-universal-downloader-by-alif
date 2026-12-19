@@ -1,4 +1,4 @@
-# Universal Downloader by Alif v30.0
+# Universal Downloader by Alif v31.0
 
 ## Added
 
@@ -13,10 +13,17 @@
 - Linux update check using the official repository
 - JSON configuration preserving existing settings across reinstalls
 - QuickJS detection and pass-through to `yt-dlp`
+- Shared Python core modules
+- Persistent queue/task history
+- Validated and atomic JSON configuration
+- URL and output path validation
+- JSON diagnostics and queue CLI
+- GitHub API release update checks
+- Unit tests and GitHub Actions CI
 
 ## Changed
 
-- Project version updated from `29.2` to `30.0`
+- Project version updated from `30.0` to `31.0`
 - README expanded for Linux Mint, Windows, and Termux
 - Existing Windows and Termux scripts retain their original implementations
 
@@ -43,8 +50,8 @@
 
 ## Release Artifact
 
-- ZIP: `dist/Universal-Downloader-by-Alif-v30.0.zip`
-- SHA-256: provided in `Universal-Downloader-by-Alif-v30.0.zip.sha256`
+- ZIP: `dist/Universal-Downloader-by-Alif-v31.0.zip`
+- SHA-256 sidecar: `dist/Universal-Downloader-by-Alif-v31.0.zip.sha256`
 
 ## Public Installer
 

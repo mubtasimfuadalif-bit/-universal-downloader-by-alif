@@ -1,0 +1,34 @@
+name: ALIF CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Python
+        run: python3 -m compileall -q core platform/linux tests install.py install
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Normalize and validate Termux shell syntax
+        run: sed 's/\r$//' ALIF.sh | bash -n
+      - name: Validate package archive
+        run: |
+          python3 -m zipfile -l dist/Universal-Downloader-by-Alif-v31.0.zip
+      - name: Verify no private-key patterns
+        run: |
+          ! rg -n --hidden --glob '!.git/**' --glob '!*.ico' '(-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})' .
