@@ -20,9 +20,9 @@ import urllib.error
 from pathlib import Path
 
 
-VERSION = "31.1"
+VERSION = "31.2"
 REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
-RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.1"
+RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.2"
 BAT_URL = f"{RAW}/ALIF.bat"
 SH_URL = f"{RAW}/ALIF.sh"
 LINUX_URL = f"{RAW}/platform/linux/alif.py"
@@ -79,12 +79,17 @@ def detect_platform() -> str:
 def install_windows() -> int:
     print("\n[+] Windows detected. Starting setup...")
 
-    for package in (
-        "yt-dlp.yt-dlp",
-        "aria2.aria2",
-        "Gyan.FFmpeg",
-    ):
-        run([
+    packages = (
+        ("yt-dlp", "yt-dlp.yt-dlp"),
+        ("aria2c", "aria2.aria2"),
+        ("ffmpeg", "Gyan.FFmpeg"),
+    )
+    missing = [(command, package) for command, package in packages if not command_available(command)]
+    if missing and not command_available("winget"):
+        print("[!] winget is required to install missing download tools.")
+        return 127
+    for _, package in missing:
+        if not run([
             "winget",
             "install",
             "-e",
@@ -93,7 +98,9 @@ def install_windows() -> int:
             "--silent",
             "--accept-source-agreements",
             "--accept-package-agreements",
-        ])
+        ]):
+            print(f"[!] Failed to install {package}; setup was not completed.")
+            return 1
 
     bat = Path.cwd() / "ALIF_CYBER.bat"
     if not download(BAT_URL, bat):
@@ -119,14 +126,17 @@ def install_windows() -> int:
     ps.append("$Shortcut.Save()")
 
     ps_script.write_text("\n".join(ps) + "\n", encoding="utf-8")
-    run([
+    if not run([
         "powershell",
         "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
         "-File",
         str(ps_script),
-    ])
+    ]):
+        ps_script.unlink(missing_ok=True)
+        print("[!] Desktop shortcut creation failed.")
+        return 1
     ps_script.unlink(missing_ok=True)
 
     print("\n[+] INSTALLATION COMPLETE")
@@ -138,8 +148,18 @@ def install_windows() -> int:
 def install_termux() -> int:
     print("\n[+] Termux detected. Starting setup...")
 
-    run(["pkg", "update", "-y"])
-    run(["pkg", "install", "-y", "yt-dlp", "aria2", "ffmpeg", "python", "quickjs-ng", "termux-api"])
+    if not command_available("pkg"):
+        print("[!] Termux package manager 'pkg' is unavailable.")
+        return 127
+    if not run(["pkg", "update", "-y"]):
+        print("[!] Termux package index update failed.")
+        return 1
+    if not run(["pkg", "install", "-y", "yt-dlp", "aria2", "ffmpeg", "python"]):
+        print("[!] Required Termux packages could not be installed.")
+        return 1
+    for optional_package in ("quickjs-ng", "termux-api"):
+        if not run(["pkg", "install", "-y", optional_package]):
+            print(f"[!] Optional package {optional_package} was not installed.")
 
     home = Path.home()
     script = home / "alif.sh"
@@ -194,17 +214,22 @@ def install_linux(platform_name: str) -> int:
 
     if missing:
         print("\n[*] Missing packages:", ", ".join(missing))
-        answer = input("Install them with apt? [Y/n]: ").strip().lower()
-        if answer not in ("n", "no"):
-            if not command_available("apt-get"):
-                print("[!] apt-get is unavailable. Install yt-dlp, aria2, and ffmpeg manually.")
-                return 127
-            if not run(["sudo", "apt-get", "update"]):
-                print("[!] apt package update failed.")
-                return 1
-            if not run(["sudo", "apt-get", "install", "-y", *missing]):
-                print("[!] apt package installation failed.")
-                return 1
+        if not command_available("apt-get"):
+            print("[!] apt-get is unavailable; this one-line installer supports Debian-based Linux.")
+            return 127
+        privilege = [] if hasattr(os, "geteuid") and os.geteuid() == 0 else ["sudo"]
+        if privilege and not command_available("sudo"):
+            print("[!] sudo is required to install missing packages.")
+            return 127
+        if not run([*privilege, "apt-get", "update"]):
+            print("[!] apt package index update failed.")
+            return 1
+        if not run([*privilege, "apt-get", "install", "-y", *missing]):
+            print("[!] apt package installation failed.")
+            return 1
+        if any(not command_available(command) for command in ("yt-dlp", "aria2c", "ffmpeg")):
+            print("[!] One or more required download tools are still unavailable after apt install.")
+            return 1
 
     home = Path.home()
     data_dir = home / ".local" / "share" / "alif"

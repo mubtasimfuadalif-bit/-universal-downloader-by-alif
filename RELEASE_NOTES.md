@@ -1,6 +1,27 @@
-# Universal Downloader by Alif v31.1
+# Universal Downloader by Alif v31.2
 
-## Linux Mint dashboard and recovery redesign
+## Dashboard, update, and one-line installer fixes
+
+- Dependency status lines now show concise version values and wrap to terminal width; missing QuickJS is clearly optional.
+- Dashboard version labels are tied to the application version.
+- The **Update Check** action now says it checks the ALIF application only, explains the separate tool-update path, and waits for acknowledgement.
+- Missing `yt-dlp` no longer causes format discovery, extras, or media batch actions to raise an unhandled process error.
+- Linux and Termux installers install missing core tools without a second package confirmation and fail clearly if installation does not succeed.
+- Windows installer now checks `winget` results and shortcut creation rather than displaying a false success message.
+- Added installation and UI regression tests and one-line PowerShell, Mint/Ubuntu, and Termux install commands.
+
+## Verification
+
+- Standard-library test suite, source compilation, shell syntax, Linux CLI and install smoke checks, archive integrity and SHA-256 verification.
+- Windows, Android/Termux, real downloads, and Cinnamon visual integration still require native device verification.
+- The one-line setup may request the device's ordinary package-manager administrator authorization; this cannot be safely suppressed.
+
+## Release asset
+
+- ZIP: `dist/Universal-Downloader-by-Alif-v31.2.zip`
+- SHA-256 sidecar: `dist/Universal-Downloader-by-Alif-v31.2.zip.sha256`
+
+## v31.1 Linux Mint dashboard and recovery redesign
 
 - Recreated the Windows-style cyber terminal dashboard, boot status, two-column menu, quality menu, and advanced settings for Linux.
 - Implemented explicit, bounded retry handling for transient network problems.
@@ -20,8 +41,7 @@
 
 ## Release asset
 
-- ZIP: `dist/Universal-Downloader-by-Alif-v31.1.zip`
-- SHA-256 sidecar: `dist/Universal-Downloader-by-Alif-v31.1.zip.sha256`
+- Historical v31.1 assets remain available in the v31.1 GitHub release.
 
 ## Added
 

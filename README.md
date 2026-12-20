@@ -1,6 +1,6 @@
 # ALIF CYBER ENGINE — Universal Downloader
 
-**Release: v31.1**
+**Release: v31.2**
 
 ALIF CYBER ENGINE is a cross-platform terminal downloader for Windows, Android/Termux, and Linux desktops. It uses `yt-dlp` for media and playlists, `aria2c` for direct files and torrents, and FFmpeg for conversion and merging.
 
@@ -36,11 +36,10 @@ Requirements:
 - Desktop environment with an XDG application launcher
 - Internet access
 
-The simplest installation is the same style as the Windows installer:
+One-line install (the installer adds any missing core tools; Linux may request your normal `sudo` password):
 
 ```bash
-curl -sL "https://tinyurl.com/dawnloader-by-alif" -o inst.py
-python3 inst.py
+curl -fsSL "https://tinyurl.com/dawnloader-by-alif" -o /tmp/alif-installer.py && python3 /tmp/alif-installer.py
 ```
 
 For a local source checkout, run:
@@ -53,7 +52,7 @@ The installer:
 
 - detects Linux Mint and compatible Debian-based distributions
 - checks `yt-dlp`, `aria2c`, and `ffmpeg`
-- offers to install missing packages with `apt`
+- installs missing core packages with `apt` automatically (administrator authentication may be required)
 - creates `~/.local/share/alif/alif.py`
 - creates `~/.local/bin/alif`
 - creates `~/.local/share/applications/alif-cyber.desktop`
@@ -61,13 +60,7 @@ The installer:
 - does not overwrite `~/.config/alif/config.json`
 - does not require root for normal application use
 
-Install QuickJS-NG separately where the distribution provides it:
-
-```bash
-sudo apt install quickjs
-```
-
-Package names vary by distribution. QuickJS is optional: media downloads continue without it.
+QuickJS is optional and is not required for normal downloads.
 
 Open a new terminal and run:
 
@@ -109,23 +102,20 @@ The save directory can be changed in the application settings.
 
 ## Windows Installation
 
-Run in PowerShell:
+Run this single line in PowerShell; Windows will use the existing batch app and its dependency setup:
 
 ```powershell
-curl.exe -sL "https://tinyurl.com/dawnloader-by-alif" -o inst.py
-python inst.py
+$ErrorActionPreference='Stop'; $p="$HOME\ALIF_CYBER.bat"; Invoke-WebRequest "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.2/ALIF.bat" -OutFile $p; & $p
 ```
 
-The existing `ALIF.bat` remains the Windows implementation. It creates a desktop shortcut and installs `yt-dlp`, `aria2`, and FFmpeg.
+The batch app can install `yt-dlp`, `aria2`, and FFmpeg through `winget`. This direct one-line launch does not create a desktop shortcut.
 
 ## Termux Installation
 
-Run in Termux:
+Run this single line in Termux; Python is installed first if needed:
 
 ```bash
-pkg install python -y
-curl -sL "https://tinyurl.com/dawnloader-by-alif" -o inst.py
-python inst.py
+pkg install -y python && curl -fsSL "https://tinyurl.com/dawnloader-by-alif" -o "$TMPDIR/alif-installer.py" && python "$TMPDIR/alif-installer.py"
 ```
 
 Start with:
@@ -140,7 +130,7 @@ alif
 alif --check-update
 ```
 
-The Linux application checks the official GitHub `version.txt` and reports the official release page. It never executes downloaded installer code automatically.
+The Linux **Update Check** menu item checks the official GitHub release and tells you to rerun the installer if a newer application release exists. It does not update `yt-dlp` or other download tools. Use **Diagnose / Repair → U** to upgrade `yt-dlp` from your configured apt repositories. The Linux app never executes downloaded installer code automatically.
 
 Existing Windows and Termux auto-updaters retain their established behavior.
 
@@ -222,6 +212,6 @@ Cinnamon may ask for confirmation the first time a launcher is run. Allow execut
 
 ## Compatibility
 
-The Windows `.bat` and Termux `.sh` implementations remain in the repository. v31.1 preserves their existing behavior and updates their version identifier. The Linux redesign has automated CLI/core coverage, but Mint/Cinnamon desktop behavior still requires manual verification on that desktop.
+The Windows `.bat` and Termux `.sh` downloader implementations remain in the repository; v31.2 updates their version labels and hardens the shared installer. Linux CLI/core behavior has automated coverage, but Mint/Cinnamon desktop behavior still requires manual verification on that desktop.
 
 Windows and Termux require manual verification in their native environments. Do not treat generic Linux CI as a substitute for Linux Mint/Cinnamon desktop verification.

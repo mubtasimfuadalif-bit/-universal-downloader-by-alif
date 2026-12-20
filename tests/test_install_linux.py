@@ -6,12 +6,53 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "install"))
 
+import install_linux
 import uninstall_linux
+
+
+class LinuxInstallerTest(unittest.TestCase):
+    def test_detects_aria2c_by_its_executable_name(self) -> None:
+        available = {"yt-dlp", "aria2c", "ffmpeg"}
+        with (
+            patch.object(install_linux, "command_exists", side_effect=lambda command: command in available),
+            patch.object(install_linux, "run") as run,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertTrue(install_linux.install_dependencies())
+        run.assert_not_called()
+
+    def test_installs_missing_core_tools_without_extra_confirmation(self) -> None:
+        installed = {"yt-dlp": False, "aria2c": False, "ffmpeg": False}
+        commands: list[list[str]] = []
+
+        def command_exists(command: str) -> bool:
+            if command in ("apt-get", "sudo"):
+                return True
+            return installed.get(command, False)
+
+        def run(command: list[str], check: bool = True) -> CompletedProcess:
+            commands.append(command)
+            if "install" in command:
+                installed.update({"yt-dlp": True, "aria2c": True, "ffmpeg": True})
+            return CompletedProcess(command, 0)
+
+        with (
+            patch.object(install_linux, "command_exists", side_effect=command_exists),
+            patch.object(install_linux, "run", side_effect=run),
+            patch.object(install_linux.os, "geteuid", return_value=1000),
+            patch("builtins.input", side_effect=AssertionError("installer must not request extra confirmation")),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertTrue(install_linux.install_dependencies())
+
+        self.assertIn(["sudo", "apt-get", "update"], commands)
+        self.assertIn(["sudo", "apt-get", "install", "-y", "yt-dlp", "aria2", "ffmpeg"], commands)
 
 
 class LinuxUninstallerTest(unittest.TestCase):

@@ -1,5 +1,15 @@
 # Changelog
 
+## v31.2
+
+- Fixed terminal dependency status overflow by rendering concise versions and wrapping to the terminal width.
+- Marked missing QuickJS as optional and made the dashboard version label use the application version.
+- Clarified that Update Check checks ALIF itself, not yt-dlp or system tools; added a return prompt after the result.
+- Prevented missing yt-dlp tools from crashing format discovery, extras, and media batch actions.
+- Made Linux and Termux dependency installation automatic and explicit about failures; Windows setup now stops instead of reporting success when winget installation or shortcut creation fails.
+- Improved settings-save error handling and added focused dashboard/installer regression tests.
+- Documented one-line platform-specific installation commands.
+
 ## v31.1
 
 - Rebuilt the Linux terminal dashboard to match the Windows cyber-engine layout and status boot.

@@ -29,9 +29,9 @@ from core.recovery import classify_failure, recovery_steps
 from ui import TerminalUI
 
 
-VERSION = "31.1"
+VERSION = "31.2"
 OFFICIAL_REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
-UI = TerminalUI()
+UI = TerminalUI(VERSION)
 
 
 def xdg_config_home() -> Path:
@@ -442,6 +442,9 @@ class Engine:
             print(f"[ALIF] ERROR: batch file not found: {batch_file}")
             return 2
         if media_mode:
+            if not shutil.which("yt-dlp"):
+                print("[ALIF] ERROR: yt-dlp is required for media batch downloads.")
+                return 127
             fmt = "bv*+ba/b"
             target = self.config.dir("Videos")
             template = str(target / "%(title).120s.%(ext)s")
@@ -567,7 +570,7 @@ def check_dependencies(engine: Engine) -> None:
     values = engine.dependencies(refresh=True)
     UI.status_line(values)
     for name, (installed, version) in values.items():
-        if not installed:
+        if not installed and name != "quickjs":
             UI.message(f"[!] {name} is missing; install it from your distribution package manager.", "warning")
 
 
@@ -576,7 +579,7 @@ def show_boot(engine: Engine) -> None:
     UI.title("SYSTEM CHECK")
     UI.status_line(engine.dependencies(refresh=True))
     print()
-    UI.message("  WELCOME TO ALIF CYBER ENGINE V31.1", "success")
+    UI.message(f"  WELCOME TO ALIF CYBER ENGINE V{VERSION}", "success")
     print(f"  Download vault: {engine.config.data['main_dir']}")
     print(f"  Configuration : {engine.config.path}")
     if not shutil.which("yt-dlp"):
@@ -593,8 +596,12 @@ def diagnose(engine: Engine) -> None:
     print("  [X] Return")
     choice = ask("Repair action: ").lower()
     if choice in ("u", "w"):
-        if not shutil.which("apt-get") or not shutil.which("sudo"):
-            UI.message("[X] apt-get and sudo are required for this repair action.", "error")
+        if not shutil.which("apt-get"):
+            UI.message("[X] apt-get is required for this repair action.", "error")
+            return
+        privilege = [] if os.geteuid() == 0 else ["sudo"]
+        if privilege and not shutil.which("sudo"):
+            UI.message("[X] sudo is required to install system packages.", "error")
             return
         packages = ["yt-dlp"] if choice == "u" else [
             package
@@ -607,18 +614,20 @@ def diagnose(engine: Engine) -> None:
         if ask(f"Use sudo apt to install/upgrade {', '.join(packages)}? [y/N]: ").lower() not in ("y", "yes"):
             UI.message("[!] Repair cancelled.", "warning")
             return
-        if subprocess.run(["sudo", "apt-get", "update"]).returncode != 0:
+        if subprocess.run([*privilege, "apt-get", "update"]).returncode != 0:
             UI.message("[X] apt package index update failed.", "error")
             return
-        if subprocess.run(["sudo", "apt-get", "install", "-y", *packages]).returncode != 0:
+        if subprocess.run([*privilege, "apt-get", "install", "-y", *packages]).returncode != 0:
             UI.message("[X] Package installation failed.", "error")
             return
         UI.message("[OK] Package repair completed.", "success")
+        if choice == "u":
+            UI.message("  Restart ALIF or run `yt-dlp --version` to confirm the installed version.", "info")
     elif choice == "n":
         try:
             request = urllib.request.Request(
                 "https://www.youtube.com/generate_204",
-                headers={"User-Agent": "ALIF-Diagnostics/31.1"},
+                headers={"User-Agent": f"ALIF-Diagnostics/{VERSION}"},
             )
             with urllib.request.urlopen(request, timeout=8) as response:
                 UI.message(f"[OK] HTTPS reachable; response status {response.status}.", "success")
@@ -643,11 +652,32 @@ def check_update() -> int:
         print(f"[ALIF] Update check failed: {exc}")
         return 1
     if not update.available:
-        print(f"[ALIF] ALIF is up to date (v{VERSION}).")
+        print(f"[ALIF] Application release v{VERSION} is current.")
+        print("[ALIF] This check does not update yt-dlp, aria2, FFmpeg, or QuickJS.")
+        print("[ALIF] Use Diagnose / Repair to update or install platform tools.")
         return 0
-    print(f"[ALIF] Update available: v{VERSION} -> v{update.latest}")
-    print(f"[ALIF] Official release: {update.url}")
+    print(f"[ALIF] Application update available: v{VERSION} -> v{update.latest}")
+    print(f"[ALIF] Re-run the official installer to update: {update.url}")
     return 3
+
+
+def save_setting(config: Config, key: str, value: object) -> bool:
+    previous = config.data[key]
+    config.data[key] = value
+    try:
+        config.save()
+    except (ConfigError, OSError) as exc:
+        config.data[key] = previous
+        UI.message(f"[X] Could not save setting: {exc}", "error")
+        return False
+    return True
+
+
+def require_tool(command: str, purpose: str) -> bool:
+    if shutil.which(command):
+        return True
+    UI.message(f"[X] {command} is required for {purpose}. Use Diagnose / Repair to install it.", "error")
+    return False
 
 
 def settings(config: Config) -> None:
@@ -763,7 +793,7 @@ def main_menu(engine: Engine) -> int:
             "[9] Open Download Vault",
             "[Q] Download Queue",
             "[D] System Diagnostics",
-            "[S] Settings  [U] Update",
+            "[S] Settings  [U] Update Check",
             "[L] Language  [C] Contact  [0] Exit",
         ]
         if config.data["language"] == "BN":
@@ -784,7 +814,7 @@ def main_menu(engine: Engine) -> int:
                 "[9] Folder Khulun",
                 "[Q] Download Queue",
                 "[D] System Diagnostics",
-                "[S] Settings  [U] Update",
+                "[S] Settings  [U] Update Check",
                 "[L] Language  [C] Developer  [0] Exit",
             ]
         UI.panel("DOWNLOAD CENTER", left_menu, "SYSTEM / OPTIONS", right_menu)
@@ -805,10 +835,11 @@ def main_menu(engine: Engine) -> int:
             path = ask("Path to .txt batch file: ")
             mode = ask("Media [M] or Files [F]: ").upper()
             if mode in ("M", "F"):
-                engine.batch(path, mode == "M")
+                if mode != "M" or require_tool("yt-dlp", "media batch downloads"):
+                    engine.batch(path, mode == "M")
         elif choice == "5":
             url = ask_url("Target URL (?words = search, V = clipboard): ")
-            if url:
+            if url and require_tool("yt-dlp", "format discovery"):
                 subprocess.run(["yt-dlp", "--no-playlist", "--list-formats", url])
         elif choice == "K":
             url = ask_url("Target URL (?words = search, V = clipboard): ")
@@ -828,8 +859,7 @@ def main_menu(engine: Engine) -> int:
         elif choice == "6":
             path = ask("New save directory: ")
             if path:
-                config.data["main_dir"] = str(Path(path).expanduser())
-                config.save()
+                save_setting(config, "main_dir", str(Path(path).expanduser()))
         elif choice == "7":
             diagnose(engine)
         elif choice == "8":
@@ -847,7 +877,7 @@ def main_menu(engine: Engine) -> int:
             print("  [1] Video info  [2] Subtitles  [3] Thumbnail  [4] Live stream")
             extra_choice = ask("Select: ")
             url = ask_url("Target URL (?words = search, V = clipboard): ")
-            if url and extra_choice in ("1", "2", "3", "4"):
+            if url and extra_choice in ("1", "2", "3", "4") and require_tool("yt-dlp", "media extras"):
                 target = engine.config.dir("Videos")
                 if extra_choice == "1":
                     subprocess.run(["yt-dlp", "--no-warnings", "--print", "%(title)s", url])
@@ -862,6 +892,7 @@ def main_menu(engine: Engine) -> int:
             settings(config)
         elif choice == "U":
             check_update()
+            ask("Press ENTER to return to the dashboard...")
         elif choice == "Q":
             tasks = engine.tasks.list()
             if not tasks:
@@ -876,8 +907,8 @@ def main_menu(engine: Engine) -> int:
             print("Telegram: @Mubtasim_Fuad_Alif")
             print("Facebook: https://web.facebook.com/mubtasim.fuad.alif.2027")
         elif choice == "L":
-            config.data["language"] = "BN" if config.data["language"] == "EN" else "EN"
-            config.save()
+            language = "BN" if config.data["language"] == "EN" else "EN"
+            save_setting(config, "language", language)
         else:
             print("[ALIF] Invalid command.")
 

@@ -174,6 +174,12 @@ class RecoveryTest(unittest.TestCase):
             failure, is_youtube=False, quickjs_available=False, retry_count=0,
         ), ())
 
+    def test_common_http_server_errors_are_transient(self) -> None:
+        for code in (502, 503, 504):
+            with self.subTest(code=code):
+                result = classify_failure(f"HTTP Error {code}: Server Error", 1)
+                self.assertEqual(result.kind, FailureKind.TRANSIENT)
+
     def test_quickjs_only_for_reported_js_challenge(self) -> None:
         failure = classify_failure("JavaScript challenge solver failed", 1)
         self.assertEqual(failure.kind, FailureKind.JS_CHALLENGE)

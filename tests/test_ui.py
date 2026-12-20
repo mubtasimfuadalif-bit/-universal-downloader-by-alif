@@ -9,9 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "platform" / "linux"))
 
 import alif
+from core.update import UpdateCheck
 from ui import TerminalUI
 
 
@@ -32,6 +34,28 @@ class TerminalUITest(unittest.TestCase):
         ui.enabled = False
         self.assertEqual(ui.red, "")
         self.assertEqual(ui.reset, "")
+
+    def test_dependency_versions_are_compact_wrapped_and_optional_runtime_is_clear(self) -> None:
+        ui = TerminalUI("31.2")
+        ui.enabled = False
+        ui.width = 72
+        values = {
+            "yt-dlp": (True, "2024.04.09"),
+            "aria2": (True, "aria2 version 1.37.0"),
+            "ffmpeg": (True, "ffmpeg version 6.1.1 Copyright (c) 2000-2023 the FFmpeg developers"),
+            "quickjs": (False, "missing"),
+            "python": (True, "Python 3.12.3"),
+        }
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            ui.status_line(values)
+            ui.title()
+        lines = output.getvalue().splitlines()
+        self.assertTrue(all(len(line) <= 72 for line in lines if line.startswith("  ")))
+        self.assertTrue(any("ffmpeg: 6.1.1" in line for line in lines))
+        self.assertTrue(any("quickjs: optional" in line for line in lines))
+        self.assertNotIn("Copyright", output.getvalue())
+        self.assertIn("V31.2", output.getvalue())
 
     def test_dashboard_main_menu_renders_and_exits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -54,6 +78,14 @@ class TerminalUITest(unittest.TestCase):
         with patch("builtins.input", side_effect=EOFError):
             with self.assertRaises(EOFError):
                 alif.ask("prompt")
+
+    def test_update_check_distinguishes_app_from_download_tools(self) -> None:
+        with patch.object(alif, "check_github_release", return_value=UpdateCheck("31.2", "31.2", False, "https://example.com")):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(alif.check_update(), 0)
+        self.assertIn("Application release v31.2 is current.", output.getvalue())
+        self.assertIn("does not update yt-dlp", output.getvalue())
 
 
 if __name__ == "__main__":

@@ -1,16 +1,16 @@
-# v31.1 Test Report
+# v31.2 Test Report
 
 ## Passed
 
-- 29 Python tests covering URL validation, safe filenames/redaction, config validation, task storage, platform detection, version comparison, SHA-256 verification, failure classification, bounded retry policy, access-denial stop behavior, browser-cookie consent flow, QuickJS/client gating, installer cleanup, dashboard rendering, and clean EOF handling
+- 37 Python tests covering URL validation, safe filenames/redaction, config validation, task storage, platform detection, version comparison, SHA-256 verification, failure classification, bounded retry policy, access-denial stop behavior, browser-cookie consent flow, QuickJS/client gating, Linux/combined installer behavior, dashboard rendering, update messaging, and clean EOF handling
 - Python compilation for shared core, Linux application, installer, uninstaller, tests, and combined installer
 - Termux shell syntax after CRLF normalization
 - Linux CLI `--version`
 - Linux CLI `--diagnostics`
 - Linux platform/dependency reporting and noninteractive boot/dashboard/exit
-- User-level install/launch/uninstall smoke test with a home path containing spaces
+- User-level install/launch/uninstall smoke test with fake core tools and a home path containing spaces
 - Uninstaller preserves user configuration/downloads and removes current and legacy ALIF icons
-- Source ZIP integrity and required module inclusion; 32 files packaged
+- Source ZIP integrity and required module inclusion; 33 files packaged
 - Secret-pattern source scan
 - Whitespace checks for LF-normalized source files; the Windows batch and Termux shell files retain their existing CRLF line endings
 
@@ -29,14 +29,13 @@
 - Fresh Linux Mint installation and repair
 - Cinnamon application menu and desktop shortcut
 - Terminal launcher from outside the project directory
-- Paths containing spaces
 - Real media/direct/torrent/batch downloads
 - Queue persistence across process restarts
-- Update checking against the published v31.1 release
+- Update checking against the published v31.2 release
 - Windows `.bat` installer and shortcut
 - Termux `pkg` installer and `alif` wrapper
 
-The release archive checksum is distributed in `dist/Universal-Downloader-by-Alif-v31.1.zip.sha256`.
+The release archive checksum is distributed in `dist/Universal-Downloader-by-Alif-v31.2.zip.sha256`.
 
 ## Status Vocabulary
 

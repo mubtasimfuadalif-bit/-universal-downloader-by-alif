@@ -13,7 +13,7 @@ from pathlib import Path
 
 APP_NAME = "ALIF CYBER Engine"
 COMMAND = "alif"
-VERSION = "31.1"
+VERSION = "31.2"
 
 
 def run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -23,8 +23,6 @@ def run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
 def detect_platform() -> str:
     release = Path("/etc/os-release")
     data = release.read_text(encoding="utf-8") if release.is_file() else ""
-    for key in ("NAME=", "ID=", "ID_LIKE="):
-        pass
     if "TERMUX_VERSION" in os.environ or "/com.termux/" in str(Path.home()):
         return "termux"
     if "microsoft" in platform.uname().release.lower():
@@ -48,7 +46,7 @@ def install_dependencies() -> bool:
     print("\nChecking dependencies...")
     required = {
         "yt-dlp": "yt-dlp",
-        "aria2c": "aria2",
+        "aria2c": "aria2c",
         "ffmpeg": "ffmpeg",
     }
     missing = [name for name, command in required.items() if not command_exists(command)]
@@ -64,24 +62,25 @@ def install_dependencies() -> bool:
     print("\nMissing required dependencies:")
     for name in missing:
         print(f"  - {name}")
-    answer = input("Install missing packages with apt and sudo? [y/N]: ").strip().lower()
-    if answer not in ("y", "yes"):
-        print("[ALIF] Installation will continue, but some downloads may not work.")
-        print("Manual packages: yt-dlp ffmpeg aria2")
-        return False
-
     if not command_exists("apt-get"):
         print("[ALIF] ERROR: apt-get is unavailable. Install the packages manually.")
         return False
+    privilege = [] if os.geteuid() == 0 else ["sudo"]
+    if privilege and not command_exists("sudo"):
+        print("[ALIF] ERROR: sudo is required to install missing packages.")
+        return False
     package_map = {"yt-dlp": "yt-dlp", "aria2c": "aria2", "ffmpeg": "ffmpeg"}
     packages = [package_map[name] for name in missing]
-    if run(["sudo", "apt-get", "update"], check=False).returncode != 0:
+    if run([*privilege, "apt-get", "update"], check=False).returncode != 0:
         print("[ALIF] ERROR: package index update failed.")
         return False
-    if run(["sudo", "apt-get", "install", "-y", *packages], check=False).returncode != 0:
+    if run([*privilege, "apt-get", "install", "-y", *packages], check=False).returncode != 0:
         print("[ALIF] ERROR: package installation failed.")
         return False
-    return all(command_exists(command) for command in ("yt-dlp", "aria2c", "ffmpeg"))
+    if not all(command_exists(command) for command in ("yt-dlp", "aria2c", "ffmpeg")):
+        print("[ALIF] ERROR: required download tools remain unavailable after apt install.")
+        return False
+    return True
 
 
 def source_root() -> Path:
@@ -184,7 +183,8 @@ def main() -> int:
             print("Use the existing Termux installer or ALIF.sh.")
         return 2
 
-    install_dependencies()
+    if not install_dependencies():
+        return 1
     app, icon = copy_application()
     launcher = create_launcher(app, icon)
     update_shell_environment()
