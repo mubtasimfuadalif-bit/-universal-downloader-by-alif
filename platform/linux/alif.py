@@ -17,6 +17,8 @@ from typing import Iterable
 from urllib.parse import urlsplit
 
 app_root = Path(__file__).resolve().parent
+user_bin = Path.home() / ".local" / "bin"
+os.environ["PATH"] = str(user_bin) + os.pathsep + os.environ.get("PATH", "")
 sys.path.insert(0, str(app_root))
 sys.path.insert(0, str(app_root.parents[1] if app_root.name == "linux" else app_root))
 from core.configuration import Config as SharedConfig, ConfigError
@@ -24,13 +26,12 @@ from core.history import TaskStore
 from core.runtime import RuntimeProbe
 from core.utilities import redact_url, safe_output_path, safe_filename, validate_url
 from core.diagnostics import diagnostic_report
-from core.update import check_github_release
 from core.recovery import classify_failure, recovery_steps
+from core.runtime import RuntimeProbe
 from ui import TerminalUI
 
 
-VERSION = "31.3"
-OFFICIAL_REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
+VERSION = "31.4"
 UI = TerminalUI(VERSION)
 
 
@@ -170,6 +171,12 @@ class Engine:
         UI.message(f"[X] {failure.summary}", "error")
         UI.message(f"    {failure.guidance}", "warning")
 
+    def mark_interrupted(self, task_id: str, kind: str, source: str) -> int:
+        UI.message("\n[!] Download interrupted; partial files are left for backend resume.", "warning")
+        self.log(kind, "INTERRUPTED", source)
+        self.tasks.update(task_id, status="interrupted", exit_code=130)
+        return 130
+
     def media(
         self,
         url: str,
@@ -223,13 +230,10 @@ class Engine:
         print("[*] Initial attempt: yt-dlp default extractor and selected format.")
         last_rc, output = self.run_media_pass(base + [url])
         if last_rc == 130:
-            UI.message("\n[!] Download interrupted; partial files are left for backend resume.", "warning")
-            self.log(f"media/{mode}", "INTERRUPTED", url)
-            self.tasks.update(task["id"], status="interrupted", exit_code=130)
-            return 130
+            return self.mark_interrupted(task["id"], f"media/{mode}", url)
 
         youtube = self.is_youtube(url)
-        qjs_available = shutil.which("qjs") is not None
+        qjs_available = RuntimeProbe().dependencies()["quickjs"].installed
         transient_retries = 0
         quickjs_attempted = False
         client_attempts = 0
@@ -257,17 +261,11 @@ class Engine:
                 try:
                     time.sleep(next_action.delay)
                 except KeyboardInterrupt:
-                    UI.message("\n[!] Download interrupted; no further retry will be attempted.", "warning")
-                    self.log(f"media/{mode}", "INTERRUPTED", url)
-                    self.tasks.update(task["id"], status="interrupted", exit_code=130)
-                    return 130
+                    return self.mark_interrupted(task["id"], f"media/{mode}", url)
                 command = base + ["--retries", "2", "--fragment-retries", "2", url]
                 last_rc, output = self.run_media_pass(command)
                 if last_rc == 130:
-                    UI.message("\n[!] Download interrupted; partial files are left for backend resume.", "warning")
-                    self.log(f"media/{mode}", "INTERRUPTED", url)
-                    self.tasks.update(task["id"], status="interrupted", exit_code=130)
-                    return 130
+                    return self.mark_interrupted(task["id"], f"media/{mode}", url)
                 continue
 
             if next_action.action == "quickjs":
@@ -281,6 +279,8 @@ class Engine:
                     "ejs:github",
                 ]
                 last_rc, output = self.run_media_pass(base + js_args + [url])
+                if last_rc == 130:
+                    return self.mark_interrupted(task["id"], f"media/{mode}", url)
                 continue
 
             if next_action.action == "client":
@@ -294,6 +294,8 @@ class Engine:
                     "info",
                 )
                 last_rc, output = self.run_media_pass(base + client_args + [url])
+                if last_rc == 130:
+                    return self.mark_interrupted(task["id"], f"media/{mode}", url)
                 continue
 
             if next_action.action == "ask_cookies":
@@ -327,6 +329,8 @@ class Engine:
                     url,
                 ]
                 last_rc, output = self.run_media_pass(command)
+                if last_rc == 130:
+                    return self.mark_interrupted(task["id"], f"media/{mode}", url)
                 continue
 
         if last_rc != 0:
@@ -377,7 +381,10 @@ class Engine:
             if filename:
                 args += ["-o", safe_filename(filename)]
             args.append(url)
-            rc = subprocess.run(args).returncode
+            try:
+                rc = subprocess.run(args).returncode
+            except KeyboardInterrupt:
+                return self.mark_interrupted(task["id"], "file", url)
             if rc == 0:
                 self.log("file", "OK", url)
                 self.tasks.update(task["id"], status="completed", exit_code=0)
@@ -392,7 +399,27 @@ class Engine:
             return 127
         output = safe_filename(filename or Path(urlsplit(url).path).name)
         output_path = safe_output_path(target, output)
-        rc = subprocess.run([curl, "-L", "-C", "-", "--retry", "5", "-o", str(output_path), url]).returncode
+        try:
+            rc = subprocess.run([
+                curl,
+                "--fail",
+                "--show-error",
+                "--location",
+                "--continue-at",
+                "-",
+                "--retry",
+                "5",
+                "--retry-connrefused",
+                "--retry-delay",
+                "2",
+                "--connect-timeout",
+                "30",
+                "--output",
+                str(output_path),
+                url,
+            ]).returncode
+        except KeyboardInterrupt:
+            return self.mark_interrupted(task["id"], "file", url)
         status = "OK" if rc == 0 else "FAIL"
         self.log("file", status, url)
         self.tasks.update(task["id"], status="completed" if rc == 0 else "failed", exit_code=rc)
@@ -431,7 +458,10 @@ class Engine:
         if self.config.data["rate"]:
             args.append(f"--max-overall-download-limit={self.config.data['rate']}")
         args.append(source)
-        rc = subprocess.run(args).returncode
+        try:
+            rc = subprocess.run(args).returncode
+        except KeyboardInterrupt:
+            return self.mark_interrupted(task["id"], "torrent", source)
         self.log("torrent", "OK" if rc == 0 else "FAIL", source)
         self.tasks.update(task["id"], status="completed" if rc == 0 else "failed", exit_code=rc)
         return rc
@@ -459,7 +489,11 @@ class Engine:
                 "-o",
                 template,
             ] + self.extra_args() + self.net_args()
-            rc = subprocess.run(args).returncode
+            try:
+                rc = subprocess.run(args).returncode
+            except KeyboardInterrupt:
+                self.log("batch", "INTERRUPTED", str(batch_file))
+                return 130
         else:
             aria2 = shutil.which("aria2c")
             if not aria2:
@@ -479,7 +513,11 @@ class Engine:
                 "-d",
                 str(target),
             ]
-            rc = subprocess.run(args).returncode
+            try:
+                rc = subprocess.run(args).returncode
+            except KeyboardInterrupt:
+                self.log("batch", "INTERRUPTED", str(batch_file))
+                return 130
         self.log("batch", "OK" if rc == 0 else "FAIL", str(batch_file))
         return rc
 
@@ -519,17 +557,6 @@ def quality_menu(
     playlist: bool = False,
     clip_args: Iterable[str] = (),
 ) -> int:
-    UI.clear()
-    UI.title("SELECT FORMAT AND QUALITY")
-    UI.panel(
-        "VIDEO",
-        ("[1] Best available", "[2] 4K UHD (2160p)", "[3] 2K QHD (1440p)",
-         "[4] 1080p Full HD", "[5] 720p HD", "[6] 480p SD", "[7] 360p", "[8] 144p"),
-        "AUDIO / OPTIONS",
-        ("[9] MP3 320 kbps", "[A] M4A / AAC", "[O] Opus",
-         "[L] List source formats", "[C] Custom yt-dlp format", "[B] Back"),
-    )
-    choice = ask("\nQuality choice: ").lower()
     presets = {
         "1": ("bv*+ba/b", "video"),
         "2": ("bv*[height<=2160]+ba/b", "video"),
@@ -543,25 +570,37 @@ def quality_menu(
         "a": ("ba[ext=m4a]/ba/b", "m4a"),
         "o": ("ba/b", "opus"),
     }
-    if choice == "b":
-        return 0
-    if choice == "l":
-        subprocess.run(["yt-dlp", "--no-playlist", "--list-formats", url])
-        return quality_menu(engine, url, playlist)
-    if choice == "c":
-        custom = ask("Raw yt-dlp format string: ")
-        if not custom:
-            return quality_menu(engine, url, playlist)
-        return engine.media(url, custom, "video", playlist, clip_args=clip_args)
-    if choice not in presets:
-        print("[ALIF] Invalid quality selection.")
-        return quality_menu(engine, url, playlist)
+    while True:
+        UI.clear()
+        UI.title("SELECT FORMAT AND QUALITY")
+        UI.panel(
+            "VIDEO",
+            ("[1] Best available", "[2] 4K UHD (2160p)", "[3] 2K QHD (1440p)",
+             "[4] 1080p Full HD", "[5] 720p HD", "[6] 480p SD", "[7] 360p", "[8] 144p"),
+            "AUDIO / OPTIONS",
+            ("[9] MP3 320 kbps", "[A] M4A / AAC", "[O] Opus",
+             "[L] List source formats", "[C] Custom yt-dlp format", "[B] Back"),
+        )
+        choice = ask("\nQuality choice: ").lower()
+        if choice == "b":
+            return 0
+        if choice == "l":
+            if require_tool("yt-dlp", "format discovery"):
+                subprocess.run(["yt-dlp", "--no-playlist", "--list-formats", url])
+            continue
+        if choice == "c":
+            custom = ask("Raw yt-dlp format string: ")
+            if not custom:
+                continue
+            playlist_items = ask("Playlist items (blank = all): ") if playlist else ""
+            return engine.media(url, custom, "video", playlist, playlist_items, clip_args)
+        if choice not in presets:
+            UI.message("[ALIF] Invalid quality selection.", "warning")
+            continue
 
-    fmt, mode = presets[choice]
-    playlist_items = ""
-    if playlist:
-        playlist_items = ask("Playlist items (blank = all): ")
-    return engine.media(url, fmt, mode, playlist, playlist_items, clip_args)
+        fmt, mode = presets[choice]
+        playlist_items = ask("Playlist items (blank = all): ") if playlist else ""
+        return engine.media(url, fmt, mode, playlist, playlist_items, clip_args)
 
 
 def check_dependencies(engine: Engine) -> None:
@@ -570,7 +609,7 @@ def check_dependencies(engine: Engine) -> None:
     values = engine.dependencies(refresh=True)
     UI.status_line(values)
     for name, (installed, version) in values.items():
-        if not installed and name != "quickjs":
+        if not installed:
             UI.message(f"[!] {name} is missing; install it from your distribution package manager.", "warning")
 
 
@@ -588,7 +627,7 @@ def show_boot(engine: Engine) -> None:
 
 def diagnose(engine: Engine) -> None:
     check_dependencies(engine)
-    print("\n  [U] Upgrade yt-dlp from apt")
+    print("\n  [U] Install verified ALIF / yt-dlp updates")
     print("  [W] Install missing core tools")
     print("  [N] Test HTTPS connection")
     print("  [F] Open ALIF config directory")
@@ -596,6 +635,9 @@ def diagnose(engine: Engine) -> None:
     print("  [X] Return")
     choice = ask("Repair action: ").lower()
     if choice in ("u", "w"):
+        if choice == "u":
+            run_verified_updates()
+            return
         if not shutil.which("apt-get"):
             UI.message("[X] apt-get is required for this repair action.", "error")
             return
@@ -654,20 +696,53 @@ def diagnose(engine: Engine) -> None:
             UI.message("[OK] History cleared.", "success")
 
 
-def check_update() -> int:
-    try:
-        update = check_github_release(OFFICIAL_REPO, VERSION)
-    except (OSError, json.JSONDecodeError, urllib.error.URLError) as exc:
-        print(f"[ALIF] Update check failed: {exc}")
+def run_verified_updates() -> int:
+    updater = app_root / "updater.py"
+    if not updater.is_file() and app_root.name == "linux":
+        updater = app_root.parent / "updater.py"
+    if not updater.is_file():
+        UI.message(f"[X] Verified updater is missing: {updater}", "error")
         return 1
-    if not update.available:
-        print(f"[ALIF] Application release v{VERSION} is current.")
-        print("[ALIF] This check does not update yt-dlp, aria2, FFmpeg, or QuickJS.")
-        print("[ALIF] Use Diagnose / Repair to update or install platform tools.")
-        return 0
-    print(f"[ALIF] Application update available: v{VERSION} -> v{update.latest}")
-    print(f"[ALIF] Re-run the official installer to update: {update.url}")
-    return 3
+    command = [
+        sys.executable,
+        str(updater),
+        "--platform",
+        "linux",
+        "--app-version",
+        VERSION,
+        "--yt-dlp-dir",
+        str(user_bin),
+    ]
+    installed_app = (app_root / "core").is_dir() and (app_root / "ui.py").is_file()
+    if installed_app:
+        command += ["--app-root", str(app_root)]
+    else:
+        command.append("--skip-app")
+    try:
+        result = subprocess.run(command, check=False)
+    except OSError as exc:
+        UI.message(f"[X] Could not start verified updater: {exc}", "error")
+        return 1
+    if result.returncode == 10:
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+    if result.returncode != 0:
+        UI.message(
+            "[!] Verified automatic update failed; the installed app and downloader were kept.",
+            "warning",
+        )
+    return result.returncode
+
+
+def check_update() -> int:
+    result = run_verified_updates()
+    if result == 0:
+        UI.message("[OK] Verified update check completed.", "success")
+    return result
+
+
+def maybe_auto_update(config: Config) -> None:
+    if config.data["auto_update"]:
+        run_verified_updates()
 
 
 def save_setting(config: Config, key: str, value: object) -> bool:
@@ -713,6 +788,7 @@ def settings(config: Config) -> None:
         f"[I] Download archive ........ {'ON' if config.data['archive'] else 'OFF'}",
         f"[J] Open folder after done .. {'ON' if config.data['auto_open'] else 'OFF'}",
         f"[K] UI language ............. {config.data['language']}",
+        f"[L] Auto-update on launch ... {'ON' if config.data['auto_update'] else 'OFF'}",
     ]
     for value in values:
         print("  " + value)
@@ -747,7 +823,7 @@ def settings(config: Config) -> None:
     toggles = {
         "a": "force_ipv4", "c": "compat", "d": "subs", "e": "metadata",
         "f": "thumbnail", "g": "chapters", "h": "sponsorblock",
-        "i": "archive", "j": "auto_open",
+        "i": "archive", "j": "auto_open", "l": "auto_update",
     }
     if choice in toggles:
         key = toggles[choice]
@@ -802,7 +878,7 @@ def main_menu(engine: Engine) -> int:
             "[9] Open Download Vault",
             "[Q] Download Queue",
             "[D] System Diagnostics",
-            "[S] Settings  [U] Update Check",
+            "[S] Settings  [U] Update Now",
             "[L] Language  [C] Contact  [0] Exit",
         ]
         if config.data["language"] == "BN":
@@ -823,7 +899,7 @@ def main_menu(engine: Engine) -> int:
                 "[9] Folder Khulun",
                 "[Q] Download Queue",
                 "[D] System Diagnostics",
-                "[S] Settings  [U] Update Check",
+                "[S] Settings  [U] Update Now",
                 "[L] Language  [C] Developer  [0] Exit",
             ]
         UI.panel("DOWNLOAD CENTER", left_menu, "SYSTEM / OPTIONS", right_menu)
@@ -950,6 +1026,9 @@ def main() -> int:
     for warning in config.warnings:
         UI.message(f"[ALIF] Warning: {warning}", "warning")
     engine = Engine(config)
+
+    if not any((args.config, args.diagnostics, args.diagnose, args.check_update)):
+        maybe_auto_update(config)
 
     if args.config:
         print(config.path)

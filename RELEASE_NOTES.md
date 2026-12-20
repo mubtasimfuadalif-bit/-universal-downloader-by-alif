@@ -1,4 +1,26 @@
-# Universal Downloader by Alif v31.3
+# Universal Downloader by Alif v31.4
+
+## Linux download repairs and verified automatic updates
+
+- Linux installs the official yt-dlp release matching x86_64, ARM64, or ARMv7 instead of relying on stale distro versions; SHA-256 and executable version are checked before replacement.
+- Windows installs the official verified yt-dlp binary into ALIF's user bin. Termux refreshes signed package metadata and updates only yt-dlp at most daily.
+- Linux, Windows, and Termux check the latest stable ALIF release automatically when auto-update is enabled. Release ZIP digests are verified before app files are staged; failed updates keep the previous files.
+- Linux app files are atomically staged with rollback and configuration/download data are left untouched.
+- Direct-file curl now fails on HTTP errors instead of recording an HTML error page as a successful download.
+- Fixed Linux custom playlist formats, non-terminating invalid quality selections, and QuickJS runtime health detection.
+- Added regressions for download error handling, updater digest checks, rollback/preservation, platform assets, and playlist flow.
+
+## Verification
+
+- Standard-library tests, Python compilation, Termux shell syntax, Linux CLI/diagnostics, updater checksum and archive fixtures passed.
+- Windows, Termux, live download, and Linux Mint/Cinnamon native execution need validation on their target devices.
+
+## Release asset
+
+- ZIP: `dist/Universal-Downloader-by-Alif-v31.4.zip`
+- SHA-256 sidecar: `dist/Universal-Downloader-by-Alif-v31.4.zip.sha256`
+
+## Previous v31.3 required QuickJS runtime and streamlined setup
 
 ## Required QuickJS runtime and streamlined cross-platform setup
 

@@ -20,7 +20,7 @@ cW="\033[97m"
 cD="\033[90m"
 P_ARR="${cG}[>]${c0}"
 
-APP_VER="31.3"
+APP_VER="31.4"
 CFG_DIR="$HOME/.alif_engine"
 CFG_FILE="$CFG_DIR/config.conf"
 LOG_FILE="$CFG_DIR/history.log"
@@ -59,7 +59,7 @@ AUTO_OPEN=1
 NOTIFY=1
 AUTO_UPDATE=1
 BOOT_ANIM=1
-UPDATE_CHANNEL="nightly"
+UPDATE_CHANNEL="stable"
 LAST_UPDATE=""
 
 if [ -f "$CFG_FILE" ]; then
@@ -77,22 +77,36 @@ TORRENT_DIR="$MAIN_DIR/Torrents"
 ARCHIVE_FILE="$MAIN_DIR/archive.txt"
 mkdir -p "$VIDEO_DIR" "$AUDIO_DIR" "$FILE_DIR" "$TORRENT_DIR"
 
-# ======================================================================
-# AUTO-UPDATER (With Auto Restart)
-# ======================================================================
-echo -e "${cY}[*] Checking for updates...${c0}"
-REMOTE_VER=$(curl -sL "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/main/version.txt")
-
-if [ -n "$REMOTE_VER" ] && [ "$REMOTE_VER" != "$APP_VER" ]; then
-    echo -e "${cY}[!] New update found (V$REMOTE_VER). Updating...${c0}"
-    curl -sL "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/main/ALIF.sh" -o "$HOME/alif_tmp.sh"
-    sed -i 's/\r$//' "$HOME/alif_tmp.sh"
-    chmod +x "$HOME/alif_tmp.sh"
-    mv "$HOME/alif_tmp.sh" "$0"
-    
-    echo -e "${cG}[OK] Updated to V$REMOTE_VER. Auto-restarting...${c0}"
-    sleep 2
-    exec bash "$0"
+if [ "$AUTO_UPDATE" -eq 1 ]; then
+    UPDATER="${PREFIX:-/data/data/com.termux/files/usr}/share/alif/updater.py"
+    if [ ! -f "$UPDATER" ]; then
+        mkdir -p "$(dirname "$UPDATER")"
+        if curl -fsSL --retry 2 \
+            "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.4/platform/updater.py" \
+            -o "$UPDATER.tmp"; then
+            mv "$UPDATER.tmp" "$UPDATER"
+        else
+            echo -e "${cY}[!] Verified updater bootstrap failed; keeping the installed version.${c0}"
+        fi
+    fi
+    if [ -f "$UPDATER" ]; then
+        python "$UPDATER" \
+            --platform termux \
+            --app-version "$APP_VER" \
+            --target "$HOME/alif.sh" \
+            --secondary-target "$HOME/.shortcuts/alif.sh" \
+            --updater-target "$UPDATER" \
+            --yt-dlp-dir "${PREFIX:-/data/data/com.termux/files/usr}/bin" \
+            --termux-cache "$CFG_DIR"
+        UPDATE_RC=$?
+        if [ "$UPDATE_RC" -eq 10 ]; then
+            exec bash "$HOME/alif.sh" "$@"
+        elif [ "$UPDATE_RC" -ne 0 ]; then
+            echo -e "${cY}[!] Verified updates failed safely; the installed versions were kept.${c0}"
+        fi
+    else
+        echo -e "${cY}[!] Verified updater missing; rerun the latest installer.${c0}"
+    fi
 fi
 
 # ======================================================================
@@ -621,7 +635,7 @@ settings() {
     echo -e "    ${cY}[K]${c0} Open Folder When Done ...... $AUTO_OPEN"
     echo -e "    ${cY}[L]${c0} Sound Notification ......... $NOTIFY"
     echo -e "    ${cY}[M]${c0} Auto-Update Daily .......... $AUTO_UPDATE"
-    echo -e "    ${cY}[O]${c0} Update Channel ............. $UPDATE_CHANNEL"
+    echo -e "    ${cD}Verified update channel ..... STABLE${c0}"
     echo -e "    ${cY}[P]${c0} Boot Animation ............. $BOOT_ANIM"
     echo ""
     echo -e "    ${cY}[R]${c0} Reset Defaults      ${cY}[X]${c0} Return to Dashboard"
@@ -651,7 +665,6 @@ settings() {
         [kK]) if [ "$AUTO_OPEN" -eq 1 ]; then AUTO_OPEN=0; else AUTO_OPEN=1; fi; save_config ;;
         [lL]) if [ "$NOTIFY" -eq 1 ]; then NOTIFY=0; else NOTIFY=1; fi; save_config ;;
         [mM]) if [ "$AUTO_UPDATE" -eq 1 ]; then AUTO_UPDATE=0; else AUTO_UPDATE=1; fi; save_config ;;
-        [oO]) echo -n "Channel (stable/nightly/master): "; read -r UPDATE_CHANNEL </dev/tty; save_config ;;
         [pP]) if [ "$BOOT_ANIM" -eq 1 ]; then BOOT_ANIM=0; else BOOT_ANIM=1; fi; save_config ;;
         [rR]) THREADS=16; SPLITS=16; FRAGMENTS=8; PROXY=""; COOKIES=""; FORCE_IPV4=0; SUBS=0; META=1; THUMB=1; save_config ;;
         [xX]) main_menu; return ;;
@@ -681,7 +694,7 @@ diagnose() {
     read -r dc </dev/tty
 
     case $dc in
-        [uU]) echo -e "${cG}Updating yt-dlp...${c0}"; yt-dlp --update-to "$UPDATE_CHANNEL" || pip install -U yt-dlp ;;
+        [uU]) update_now; return ;;
         [wW]) pkg update -y; pkg install yt-dlp aria2 ffmpeg python quickjs-ng termux-api -y ;;
         [pP]) pip install -U bgutil-ytdlp-pot-provider ;;
         [iI]) pip install -U curl_cffi ;;
@@ -704,10 +717,28 @@ diagnose() {
 update_now() {
     clear
     show_logo
-    echo -e "    ${cG}[*] Updating yt-dlp ($UPDATE_CHANNEL)...${c0}"
-    yt-dlp --update-to "$UPDATE_CHANNEL" || pip install -U yt-dlp
-    echo -e "    ${cG}[*] Updating system packages...${c0}"
-    pkg upgrade -y
+    UPDATER="${PREFIX:-/data/data/com.termux/files/usr}/share/alif/updater.py"
+    if [ ! -f "$UPDATER" ]; then
+        echo -e "${cR}[!] Verified updater missing; rerun the latest installer.${c0}"
+        read -r -p "Press enter..." _ </dev/tty
+        main_menu
+        return
+    fi
+    python "$UPDATER" \
+        --platform termux \
+        --app-version "$APP_VER" \
+        --target "$HOME/alif.sh" \
+        --secondary-target "$HOME/.shortcuts/alif.sh" \
+        --updater-target "$UPDATER" \
+        --yt-dlp-dir "${PREFIX:-/data/data/com.termux/files/usr}/bin" \
+        --termux-cache "$CFG_DIR" \
+        --force
+    UPDATE_RC=$?
+    if [ "$UPDATE_RC" -eq 10 ]; then
+        exec bash "$HOME/alif.sh" "$@"
+    elif [ "$UPDATE_RC" -ne 0 ]; then
+        echo -e "${cY}[!] Update failed safely; installed files were kept.${c0}"
+    fi
     probe_deps
     read -r -p "Press enter..." _ </dev/tty
     main_menu
@@ -738,7 +769,7 @@ show_readme() {
     clear
     show_logo
     cat << 'EOF' > "$README_FILE"
-    ALIF CYBER ENGINE V31.3 - USER MANUAL
+    ALIF CYBER ENGINE V31.4 - USER MANUAL
     =======================================================
     1. MEDIA DOWNLOAD [1] : YouTube, FB, IG, TikTok, X (Anti-Block ready).
     2. PLAYLIST [2]       : Download full playlist.
