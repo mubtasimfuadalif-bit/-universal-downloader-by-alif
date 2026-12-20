@@ -11,7 +11,8 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 class TerminalUI:
-    def __init__(self) -> None:
+    def __init__(self, version: str = "unknown") -> None:
+        self.version = version
         self.enabled = (
             sys.stdout.isatty()
             and os.environ.get("NO_COLOR") is None
@@ -36,7 +37,7 @@ class TerminalUI:
     def title(self, subtitle: str = "UNIVERSAL DOWNLOADER") -> None:
         line = "=" * self.width
         print(f"{self.cyan}{line}{self.reset}")
-        print(f"{self.cyan}  ALIF CYBER ENGINE{self.reset} {self.dim}//{self.reset} {self.white}V31.1{self.reset}")
+        print(f"{self.cyan}  ALIF CYBER ENGINE{self.reset} {self.dim}//{self.reset} {self.white}V{self.version}{self.reset}")
         print(f"{self.dim}  {subtitle}{self.reset}")
         print(f"{self.cyan}{line}{self.reset}")
 
@@ -72,12 +73,30 @@ class TerminalUI:
         print(f"{self.cyan}+{'-' * (left_width + 1)}+{'-' * (right_width + 1)}+{self.reset}")
 
     def status_line(self, values: dict[str, tuple[bool, str]]) -> None:
-        segments = []
+        segments: list[str] = []
         for name, (available, version) in values.items():
-            color = self.green if available else self.red
-            state = version if available else "MISSING"
+            if available:
+                match = re.search(r"\d+(?:\.\d+)+(?:[-+][\w.-]+)?", version)
+                state = match.group(0) if match else "ready"
+                color = self.green
+            elif name == "quickjs":
+                state = "optional"
+                color = self.dim
+            else:
+                state = "MISSING"
+                color = self.red
             segments.append(f"{color}{name}: {state}{self.reset}")
-        print("  " + "   ".join(segments))
+
+        line = "  "
+        for segment in segments:
+            separator = " | " if line.strip() else ""
+            if self._visible_width(line + separator + segment) > self.width:
+                print(line.rstrip())
+                line = "  " + segment
+            else:
+                line += separator + segment
+        if line.strip():
+            print(line.rstrip())
 
     def message(self, text: str, kind: str = "info") -> None:
         color = {
