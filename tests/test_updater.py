@@ -41,6 +41,160 @@ class UpdaterTest(unittest.TestCase):
                     "0" * 64,
                 )
 
+    def test_asset_download_retries_transient_network_errors(self) -> None:
+        payload = b"complete release asset"
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch.object(
+                    updater.urllib.request,
+                    "urlopen",
+                    side_effect=[
+                        updater.urllib.error.URLError("connection reset"),
+                        io.BytesIO(payload),
+                    ],
+                ) as open_url,
+                patch.object(updater.time, "sleep"),
+            ):
+                result = updater.fetch_verified(
+                    "https://github.com/yt-dlp/yt-dlp/releases/download/v1/yt-dlp",
+                    hashlib.sha256(payload).hexdigest(),
+                    Path(tmp),
+                )
+            self.assertEqual(result, payload)
+            self.assertEqual(open_url.call_count, 2)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_asset_download_stops_after_bounded_network_retries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch.object(
+                    updater.urllib.request,
+                    "urlopen",
+                    side_effect=updater.urllib.error.URLError("network unavailable"),
+                ) as open_url,
+                patch.object(updater.time, "sleep"),
+            ):
+                with self.assertRaises(updater.urllib.error.URLError):
+                    updater.fetch_verified(
+                        "https://github.com/yt-dlp/yt-dlp/releases/download/v1/yt-dlp",
+                        "0" * 64,
+                        Path(tmp),
+                    )
+            self.assertEqual(open_url.call_count, updater.DOWNLOAD_ATTEMPTS)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_interrupted_asset_download_cleans_temporary_file(self) -> None:
+        class InterruptedResponse(io.BytesIO):
+            def read(self, size: int = -1) -> bytes:
+                raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(
+                updater.urllib.request,
+                "urlopen",
+                return_value=InterruptedResponse(),
+            ):
+                with self.assertRaises(KeyboardInterrupt):
+                    updater.fetch_verified(
+                        "https://github.com/yt-dlp/yt-dlp/releases/download/v1/yt-dlp",
+                        "0" * 64,
+                        Path(tmp),
+                    )
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_interrupted_ytdlp_download_preserves_existing_binary(self) -> None:
+        release = {
+            "tag_name": "2026.12.12",
+            "assets": [{
+                "name": "yt-dlp_linux",
+                "digest": "sha256:" + "a" * 64,
+                "browser_download_url": (
+                    "https://github.com/yt-dlp/yt-dlp/releases/download/"
+                    "2026.12.12/yt-dlp_linux"
+                ),
+            }],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "yt-dlp"
+            target.write_bytes(b"working previous binary")
+            with (
+                patch.object(updater.platform, "machine", return_value="x86_64"),
+                patch.object(updater, "request_json", return_value=release),
+                patch.object(updater, "installed_ytdlp_version", return_value=""),
+                patch.object(updater, "fetch_verified", side_effect=KeyboardInterrupt),
+            ):
+                with self.assertRaises(KeyboardInterrupt):
+                    updater.update_ytdlp_binary("linux", Path(tmp))
+            self.assertEqual(target.read_bytes(), b"working previous binary")
+
+    def test_interrupted_binary_validation_cleans_stage_and_preserves_binary(self) -> None:
+        release = {
+            "tag_name": "2026.12.12",
+            "assets": [{
+                "name": "yt-dlp_linux",
+                "digest": "sha256:" + "a" * 64,
+                "browser_download_url": (
+                    "https://github.com/yt-dlp/yt-dlp/releases/download/"
+                    "2026.12.12/yt-dlp_linux"
+                ),
+            }],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "yt-dlp"
+            target.write_bytes(b"working previous binary")
+            with (
+                patch.object(updater.platform, "machine", return_value="x86_64"),
+                patch.object(updater, "request_json", return_value=release),
+                patch.object(updater, "installed_ytdlp_version", return_value=""),
+                patch.object(updater, "fetch_verified", return_value=b"new binary"),
+                patch.object(updater.subprocess, "run", side_effect=KeyboardInterrupt),
+            ):
+                with self.assertRaises(KeyboardInterrupt):
+                    updater.update_ytdlp_binary("linux", Path(tmp))
+            self.assertEqual(target.read_bytes(), b"working previous binary")
+            self.assertEqual(list(Path(tmp).glob(".yt-dlp-verify-*")), [])
+
+    def test_interrupted_app_replacement_rolls_back_all_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            first = Path(tmp) / "first.py"
+            second = Path(tmp) / "second.py"
+            first.write_bytes(b"old first")
+            second.write_bytes(b"old second")
+            original_replace = updater.os.replace
+            calls = 0
+
+            def interrupt_second_replace(source: str | Path, destination: str | Path) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise KeyboardInterrupt
+                original_replace(source, destination)
+
+            with patch.object(updater.os, "replace", side_effect=interrupt_second_replace):
+                with self.assertRaises(KeyboardInterrupt):
+                    updater.replace_files_transactionally({
+                        first: b"new first",
+                        second: b"new second",
+                    })
+            self.assertEqual(first.read_bytes(), b"old first")
+            self.assertEqual(second.read_bytes(), b"old second")
+
+    def test_updater_reports_interrupt_without_traceback(self) -> None:
+        import contextlib
+
+        output = io.StringIO()
+        with (
+            patch.object(sys, "argv", [
+                "updater.py", "--platform", "linux", "--app-version", "31.5",
+                "--yt-dlp-dir", "/tmp/alif-test-bin",
+            ]),
+            patch.object(updater, "update_ytdlp_binary", side_effect=KeyboardInterrupt),
+            contextlib.redirect_stderr(output),
+        ):
+            self.assertEqual(updater.main(), 130)
+        self.assertIn("Update cancelled", output.getvalue())
+        self.assertNotIn("Traceback", output.getvalue())
+
     def test_ytdlp_binary_update_verifies_digest_and_runtime_before_replace(self) -> None:
         payload = b"official yt-dlp test binary"
         release = {

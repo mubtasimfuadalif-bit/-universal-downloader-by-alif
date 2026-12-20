@@ -31,7 +31,7 @@ from core.runtime import RuntimeProbe
 from ui import TerminalUI
 
 
-VERSION = "31.4"
+VERSION = "31.5"
 UI = TerminalUI(VERSION)
 
 
@@ -720,16 +720,22 @@ def run_verified_updates() -> int:
         command.append("--skip-app")
     try:
         result = subprocess.run(command, check=False)
+    except KeyboardInterrupt:
+        UI.message("[!] Update cancelled; continuing with the installed ALIF version.", "warning")
+        return 130
     except OSError as exc:
         UI.message(f"[X] Could not start verified updater: {exc}", "error")
         return 1
     if result.returncode == 10:
         os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
     if result.returncode != 0:
-        UI.message(
-            "[!] Verified automatic update failed; the installed app and downloader were kept.",
-            "warning",
-        )
+        if result.returncode == 130:
+            UI.message("[!] Update cancelled; continuing with the installed ALIF version.", "warning")
+        else:
+            UI.message(
+                "[!] Verified automatic update failed; the installed app and downloader were kept.",
+                "warning",
+            )
     return result.returncode
 
 
@@ -742,7 +748,9 @@ def check_update() -> int:
 
 def maybe_auto_update(config: Config) -> None:
     if config.data["auto_update"]:
-        run_verified_updates()
+        result = run_verified_updates()
+        if result == 130:
+            UI.message("[i] Update check cancelled; continuing to the dashboard.", "info")
 
 
 def save_setting(config: Config, key: str, value: object) -> bool:

@@ -1,4 +1,25 @@
-# Universal Downloader by Alif v31.4
+# Universal Downloader by Alif v31.5
+
+## Reliable and interruptible updater downloads
+
+- Update assets now download in bounded chunks to temporary files, with SHA-256 verification before any replacement is staged.
+- Temporary network failures use bounded retries and backoff; incomplete downloads are removed on errors or Ctrl+C.
+- The updater reports cancellation cleanly with exit code 130 instead of a Python traceback.
+- Linux catches interruption of the updater subprocess and continues to the dashboard with the installed version. Windows recognizes cancellation separately from the successful-update restart code; Termux continues startup after a cancelled automatic update.
+- Existing v31.4 installations should rerun the v31.5 installer once to replace their older updater.
+
+## Verification
+
+- Focused regression tests cover interrupted downloads, temporary-file cleanup, bounded retries, no-traceback cancellation, and nonfatal Linux startup cancellation.
+- Full tests, compile/shell checks, release archive checksum, hosted CI, and published-release updater smoke checks are performed before publication.
+- Native Windows, Termux, and Linux Mint/Cinnamon execution still require target devices.
+
+## Release asset
+
+- ZIP: `dist/Universal-Downloader-by-Alif-v31.5.zip`
+- SHA-256 sidecar: `dist/Universal-Downloader-by-Alif-v31.5.zip.sha256`
+
+## Previous v31.4 Linux download repairs and verified automatic updates
 
 ## Linux download repairs and verified automatic updates
 

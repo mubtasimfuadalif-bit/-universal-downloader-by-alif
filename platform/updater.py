@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -27,6 +28,8 @@ ALIF_REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
 YTDLP_REPO = "yt-dlp/yt-dlp"
 USER_AGENT = "ALIF-Verified-Updater"
 TIMEOUT = 20
+DOWNLOAD_CHUNK_SIZE = 64 * 1024
+DOWNLOAD_ATTEMPTS = 3
 
 
 def version_key(value: str) -> tuple[int, ...]:
@@ -63,14 +66,69 @@ def official_asset(release: dict[str, Any], repo: str, name: str) -> tuple[str, 
     raise ValueError(f"Release {tag} has no {name} asset")
 
 
-def fetch_verified(url: str, expected_digest: str) -> bytes:
+def fetch_verified(url: str, expected_digest: str, temp_dir: Path | None = None) -> bytes:
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", expected_digest):
+        raise ValueError("Expected asset digest is not a valid SHA-256 value")
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        payload = response.read()
-    actual = hashlib.sha256(payload).hexdigest()
-    if actual != expected_digest:
-        raise ValueError("Downloaded release asset failed SHA-256 verification")
-    return payload
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        temporary: Path | None = None
+        try:
+            digest = hashlib.sha256()
+            downloaded = 0
+            next_progress = 10 * 1024 * 1024
+            print(
+                f"[ALIF] Downloading update asset (attempt {attempt}/{DOWNLOAD_ATTEMPTS})...",
+                file=sys.stderr,
+                flush=True,
+            )
+            with tempfile.NamedTemporaryFile(
+                prefix=".alif-download-",
+                dir=temp_dir,
+                delete=False,
+            ) as stream:
+                temporary = Path(stream.name)
+                with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                    while chunk := response.read(DOWNLOAD_CHUNK_SIZE):
+                        stream.write(chunk)
+                        digest.update(chunk)
+                        downloaded += len(chunk)
+                        if downloaded >= next_progress:
+                            print(
+                                f"[ALIF] Downloaded {downloaded / (1024 * 1024):.0f} MiB...",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                            next_progress = downloaded + 10 * 1024 * 1024
+            if digest.hexdigest() != expected_digest.lower():
+                raise ValueError("Downloaded release asset failed SHA-256 verification")
+            print("[ALIF] Update asset SHA-256 verified.", file=sys.stderr, flush=True)
+            return temporary.read_bytes()
+        except KeyboardInterrupt:
+            raise
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            http.client.IncompleteRead,
+        ) as exc:
+            retryable = (
+                not isinstance(exc, urllib.error.HTTPError)
+                or exc.code in (408, 425, 429)
+                or 500 <= exc.code < 600
+            )
+            if not retryable or attempt == DOWNLOAD_ATTEMPTS:
+                raise
+            print(
+                f"[ALIF] Update download temporarily failed; retrying "
+                f"({attempt + 1}/{DOWNLOAD_ATTEMPTS}).",
+                file=sys.stderr,
+            )
+            time.sleep(min(2 ** (attempt - 1), 4))
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+    raise RuntimeError("Update download attempts were exhausted")
 
 
 def atomic_write(path: Path, payload: bytes, executable: bool = False) -> None:
@@ -178,9 +236,8 @@ def update_ytdlp_binary(platform_name: str, target_dir: Path) -> bool:
         if result.returncode != 0 or not actual_version or actual_version[0].lstrip("v") != tag:
             raise ValueError(f"Verified yt-dlp executable failed version check for {tag}")
         os.replace(temporary, target)
-    except Exception:
+    finally:
         temporary.unlink(missing_ok=True)
-        raise
     print(f"[ALIF] yt-dlp updated to {tag} and verified at {target}.")
     return True
 
@@ -263,9 +320,9 @@ def replace_files_transactionally(updates: dict[Path, bytes]) -> None:
         replaced: list[Path] = []
         try:
             for destination, staged_path in staged.items():
-                os.replace(staged_path, destination)
                 replaced.append(destination)
-        except OSError:
+                os.replace(staged_path, destination)
+        except (OSError, KeyboardInterrupt):
             for destination in reversed(replaced):
                 original = originals[destination]
                 if original is None:
@@ -350,6 +407,9 @@ def main() -> int:
                 args.updater_target,
                 args.secondary_target,
             )
+    except KeyboardInterrupt:
+        print("[ALIF] Update cancelled; incomplete downloads were discarded.", file=sys.stderr)
+        return 130
     except (OSError, ValueError, RuntimeError, urllib.error.URLError, json.JSONDecodeError,
             zipfile.BadZipFile, subprocess.SubprocessError) as exc:
         print(f"[ALIF] Automatic update failed; the installed version was kept: {exc}", file=sys.stderr)
