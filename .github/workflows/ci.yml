@@ -34,7 +34,7 @@ jobs:
           import hashlib
           import zipfile
           root = Path(".")
-          out = root / "dist" / "Universal-Downloader-by-Alif-v31.5.zip"
+          out = root / "dist" / "Universal-Downloader-by-Alif-v31.6.zip"
           excluded = {".git", "dist", "__pycache__"}
           with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
               for path in sorted(root.rglob("*")):

@@ -22,9 +22,9 @@ import urllib.error
 from pathlib import Path
 
 
-VERSION = "31.5"
+VERSION = "31.6"
 REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
-RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.5"
+RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.6"
 BAT_URL = f"{RAW}/ALIF.bat"
 SH_URL = f"{RAW}/ALIF.sh"
 LINUX_URL = f"{RAW}/platform/linux/alif.py"
@@ -417,19 +417,37 @@ def install_linux(platform_name: str) -> int:
         shutil.copy2(desktop_file, desktop_shortcut)
         desktop_shortcut.chmod(0o755)
 
-    profile = home / ".profile"
     marker = "# Added by ALIF CYBER Engine"
-    profile_text = profile.read_text(encoding="utf-8") if profile.is_file() else ""
-    if marker not in profile_text:
-        with profile.open("a", encoding="utf-8") as handle:
-            handle.write("\n" + marker + "\n")
-            handle.write('export PATH="$HOME/.local/bin:$PATH"\n')
+    end_marker = "# End ALIF CYBER Engine"
+    path_entry = 'export PATH="$HOME/.local/bin:$PATH"'
+    managed_block = (
+        f"{marker}\n"
+        'case ":$PATH:" in\n'
+        '    *":$HOME/.local/bin:"*) ;;\n'
+        f'    *) {path_entry} ;;\n'
+        "esac\n"
+        f"{end_marker}\n"
+    )
+    startup_files = [home / ".profile", home / ".bashrc", home / ".zshrc"]
+    startup_files.extend(
+        startup_file
+        for startup_file in (home / ".bash_profile", home / ".zprofile")
+        if startup_file.is_file()
+    )
+    for startup_file in startup_files:
+        contents = startup_file.read_text(encoding="utf-8") if startup_file.is_file() else ""
+        if marker in contents or path_entry in contents.splitlines():
+            continue
+        with startup_file.open("a", encoding="utf-8") as handle:
+            if contents and not contents.endswith("\n"):
+                handle.write("\n")
+            handle.write("\n" + managed_block)
 
     print("\n[+] INSTALLATION COMPLETE")
     print("[+] Open Cinnamon's application menu and launch 'ALIF CYBER Engine'.")
-    print("[+] Terminal command: alif")
-    print("[+] If 'alif' is not found, run:")
-    print('    export PATH="$HOME/.local/bin:$PATH"')
+    print("[+] Terminal command in a new terminal: alif")
+    print("[+] In this terminal, run: export PATH=\"$HOME/.local/bin:$PATH\" && alif")
+    print("[+] Or launch directly with: ~/.local/bin/alif")
     print("[+] Run this installer again to update safely.")
     return 0
 

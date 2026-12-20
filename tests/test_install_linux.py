@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +19,102 @@ import uninstall_linux
 
 
 class LinuxInstallerTest(unittest.TestCase):
+    def test_command_path_is_added_to_login_and_interactive_shells_idempotently(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".profile").write_text("# login\n", encoding="utf-8")
+            (home / ".bashrc").write_text("# interactive bash", encoding="utf-8")
+            (home / ".bash_profile").write_text("# existing bash login config\n", encoding="utf-8")
+            (home / ".zprofile").write_text("# existing zsh login config\n", encoding="utf-8")
+            with patch.object(Path, "home", return_value=home):
+                install_linux.update_shell_environment()
+                install_linux.update_shell_environment()
+
+            marker = "# Added by ALIF CYBER Engine"
+            for name in (".profile", ".bashrc", ".zshrc", ".bash_profile", ".zprofile"):
+                contents = (home / name).read_text(encoding="utf-8")
+                self.assertEqual(contents.count(marker), 1)
+                self.assertIn('export PATH="$HOME/.local/bin:$PATH"', contents)
+                self.assertIn("# End ALIF CYBER Engine", contents)
+
+            bashrc = home / ".bashrc"
+            self.assertTrue(
+                subprocess.run(["bash", "-n", str(bashrc)], check=False).returncode == 0
+            )
+
+    def test_interactive_bash_resolves_alif_after_install_path_setup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            bindir = home / ".local/bin"
+            bindir.mkdir(parents=True)
+            launcher = bindir / "alif"
+            launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            launcher.chmod(0o755)
+            with patch.object(Path, "home", return_value=home):
+                install_linux.update_shell_environment()
+
+            result = subprocess.run(
+                [
+                    "bash",
+                    "--noprofile",
+                    "--rcfile",
+                    str(home / ".bashrc"),
+                    "-ic",
+                    "command -v alif",
+                ],
+                env={"HOME": str(home), "PATH": os.defpath},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(Path(result.stdout.strip()), launcher)
+
+    def test_installed_alif_command_runs_from_interactive_bash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "user"
+            with patch.object(Path, "home", return_value=home):
+                install_linux.copy_application()
+                install_linux.update_shell_environment()
+
+            result = subprocess.run(
+                [
+                    "bash",
+                    "--noprofile",
+                    "--rcfile",
+                    str(home / ".bashrc"),
+                    "-ic",
+                    "alif --version",
+                ],
+                cwd=Path(tmp),
+                env={"HOME": str(home), "PATH": os.defpath},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("31.6", result.stdout)
+
+    def test_installed_terminal_command_runs_outside_project_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "user"
+            workdir = Path(tmp) / "outside-project"
+            workdir.mkdir()
+            with patch.object(Path, "home", return_value=home):
+                app, _icon = install_linux.copy_application()
+            env = dict(os.environ, HOME=str(home))
+            result = subprocess.run(
+                [str(home / ".local/bin/alif"), "--version"],
+                cwd=workdir,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("31.6", result.stdout)
+            self.assertTrue(app.is_file())
+
     def test_detects_aria2c_by_its_executable_name(self) -> None:
         available = {"yt-dlp", "aria2c", "ffmpeg", "qjs"}
         with (
@@ -128,6 +226,33 @@ class LinuxUninstallerTest(unittest.TestCase):
                 'export PATH="$HOME/.local/bin:$PATH"\n',
                 encoding="utf-8",
             )
+            bashrc = home / ".bashrc"
+            bashrc.write_text(
+                '# bash user config\n'
+                '# Added by ALIF CYBER Engine\n'
+                'case ":$PATH:" in\n'
+                '    *":$HOME/.local/bin:"*) ;;\n'
+                '    *) export PATH="$HOME/.local/bin:$PATH" ;;\n'
+                'esac\n'
+                '# End ALIF CYBER Engine\n',
+                encoding="utf-8",
+            )
+            zshrc = home / ".zshrc"
+            zshrc.write_text(
+                '# Added by ALIF CYBER Engine\n'
+                'export PATH="$HOME/.local/bin:$PATH"\n',
+                encoding="utf-8",
+            )
+            zprofile = home / ".zprofile"
+            zprofile.write_text(
+                '# Added by ALIF CYBER Engine\n'
+                'case ":$PATH:" in\n'
+                '    *":$HOME/.local/bin:"*) ;;\n'
+                '    *) export PATH="$HOME/.local/bin:$PATH" ;;\n'
+                'esac\n'
+                '# End ALIF CYBER Engine\n',
+                encoding="utf-8",
+            )
 
             with (
                 patch.object(Path, "home", return_value=home),
@@ -141,6 +266,9 @@ class LinuxUninstallerTest(unittest.TestCase):
             self.assertTrue(downloads.is_file())
             self.assertIn('export PATH="$HOME/bin:$PATH"', profile.read_text(encoding="utf-8"))
             self.assertNotIn("# Added by ALIF CYBER Engine", profile.read_text(encoding="utf-8"))
+            self.assertNotIn("# Added by ALIF CYBER Engine", bashrc.read_text(encoding="utf-8"))
+            self.assertNotIn("# Added by ALIF CYBER Engine", zshrc.read_text(encoding="utf-8"))
+            self.assertNotIn("# Added by ALIF CYBER Engine", zprofile.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,13 @@
 # Changelog
 
+## v31.6
+
+- Fixed Linux terminal command setup by adding `~/.local/bin` to login and interactive Bash/Zsh startup files; made PATH edits idempotent and removable by uninstall.
+- Linux installers now explain that a new terminal is needed for startup-file PATH changes and show working commands for the current terminal.
+- Matched Windows media/fragment retry counts at 10 and restored the Windows direct-file fallback sequence: resumable aria2, URL-derived filename retry, then resumable curl.
+- Linux curl fallback now preserves configured proxy/rate limits, emits consistent success/history/task state, and continues to treat HTTP failures as failed downloads.
+- Added tests proving the installed `alif` wrapper works outside the project directory and for shell PATH setup/uninstall plus download fallback behavior.
+
 ## v31.5
 
 - Streamed verified update assets in chunks, retry temporary network failures with a bounded policy, and discard incomplete temporary files.

@@ -165,6 +165,10 @@ class CombinedInstallerTest(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertTrue((home / ".local/share/applications/alif-cyber.desktop").is_file())
             self.assertTrue((home / ".local/bin/alif").is_file())
+            for startup_file in (".profile", ".bashrc", ".zshrc"):
+                contents = (home / startup_file).read_text(encoding="utf-8")
+                self.assertIn("# Added by ALIF CYBER Engine", contents)
+                self.assertIn('export PATH="$HOME/.local/bin:$PATH"', contents)
 
 
 if __name__ == "__main__":

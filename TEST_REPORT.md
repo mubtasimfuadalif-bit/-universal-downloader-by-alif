@@ -1,12 +1,14 @@
-# v31.5 Test Report
+# v31.6 Test Report
 
 ## Passed
 
-- 67 Python tests covering URL validation, safe filenames/redaction, config validation, task storage, platform detection, version comparison, SHA-256 verification, streamed update retry/cancellation cleanup, failure classification, bounded recovery, access-denial stop behavior, browser-cookie consent, QuickJS verification, Linux/combined installers, verified update assets and rollback, direct-file HTTP failures, playlist format routing, dashboard behavior, and clean EOF handling
+- 74 Python tests covering URL validation, safe filenames/redaction, config validation, shell PATH setup and idempotency, installed `alif` command execution from interactive Bash and outside the source directory, task storage, platform detection, version comparison, SHA-256 verification, streamed update retry/cancellation cleanup, failure classification, bounded recovery, access-denial stop behavior, browser-cookie consent, QuickJS verification, Linux/combined installers, verified update assets and rollback, direct-file aria2/curl fallback, playlist routing, dashboard behavior, and clean EOF handling
 - Python compilation for shared core, Linux application, installer, uninstaller, tests, and combined installer
 - Termux shell syntax after CRLF normalization
 - Linux CLI `--version`
 - Linux CLI `--diagnostics`
+- Installed Linux `alif --version` from a working directory outside the project; login/interactive shell PATH additions and uninstaller cleanup
+- Local HTTP integration: direct file saved successfully; HTTP 404 correctly remained a failure
 - Verified updater architecture selection, release URL/digest checks, yt-dlp startup/version checks, archive path checks, and preservation of existing app/config files
 - Updater cancellation returns a clean status without traceback, removes partial temporary assets, and does not replace existing binaries; Linux parent process treats Ctrl+C as nonfatal during auto-update
 - Direct-file HTTP failure handling and custom playlist format/clip argument routing
@@ -34,11 +36,11 @@
 - Terminal launcher from outside the project directory
 - Real media/direct/torrent/batch downloads
 - Queue persistence across process restarts
-- Auto-update against the published v31.5 release
+- Auto-update against the published v31.6 release
 - Windows `.bat` installer and shortcut
 - Termux `pkg` installer and `alif` wrapper
 
-The release archive checksum is distributed in `dist/Universal-Downloader-by-Alif-v31.5.zip.sha256`.
+The release archive checksum is distributed in `dist/Universal-Downloader-by-Alif-v31.6.zip.sha256`.
 
 ## Status Vocabulary
 

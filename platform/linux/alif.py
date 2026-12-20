@@ -14,7 +14,7 @@ import urllib.request
 import urllib.error
 from pathlib import Path
 from typing import Iterable
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 app_root = Path(__file__).resolve().parent
 user_bin = Path.home() / ".local" / "bin"
@@ -31,7 +31,7 @@ from core.runtime import RuntimeProbe
 from ui import TerminalUI
 
 
-VERSION = "31.5"
+VERSION = "31.6"
 UI = TerminalUI(VERSION)
 
 
@@ -100,9 +100,9 @@ class Engine:
         args = [
             "--no-mtime",
             "--retries",
-            "3",
+            "10",
             "--fragment-retries",
-            "3",
+            "10",
             "--socket-timeout",
             "30",
             "--concurrent-fragments",
@@ -262,7 +262,7 @@ class Engine:
                     time.sleep(next_action.delay)
                 except KeyboardInterrupt:
                     return self.mark_interrupted(task["id"], f"media/{mode}", url)
-                command = base + ["--retries", "2", "--fragment-retries", "2", url]
+                command = base + ["--retries", "10", "--fragment-retries", "10", url]
                 last_rc, output = self.run_media_pass(command)
                 if last_rc == 130:
                     return self.mark_interrupted(task["id"], f"media/{mode}", url)
@@ -356,8 +356,12 @@ class Engine:
         target = self.config.dir("Files")
         task = self.tasks.create("file", url, str(target))
         self.tasks.update(task["id"], status="running", attempts=1)
+        requested_name = safe_filename(filename) if filename else ""
+        path_name = Path(unquote(urlsplit(url).path)).name
+        fallback_name = safe_filename(path_name)
+        aria_rc = 127
         if aria2:
-            args = [
+            aria_args = [
                 aria2,
                 "-x",
                 str(self.config.data["threads"]),
@@ -369,60 +373,101 @@ class Engine:
                 "--max-tries=3",
                 "--retry-wait=3",
                 "--file-allocation=none",
+                "--console-log-level=warn",
+                "--summary-interval=1",
+                "--content-disposition-default-utf8=true",
                 "-d",
                 str(target),
                 "-U",
                 "Mozilla/5.0",
             ]
             if self.config.data["proxy"]:
-                args.append(f"--all-proxy={self.config.data['proxy']}")
+                aria_args.append(f"--all-proxy={self.config.data['proxy']}")
             if self.config.data["rate"]:
-                args.append(f"--max-overall-download-limit={self.config.data['rate']}")
-            if filename:
-                args += ["-o", safe_filename(filename)]
+                aria_args.append(f"--max-overall-download-limit={self.config.data['rate']}")
+            args = list(aria_args)
+            if requested_name:
+                args += ["-o", requested_name]
             args.append(url)
             try:
-                rc = subprocess.run(args).returncode
+                aria_rc = subprocess.run(args).returncode
             except KeyboardInterrupt:
                 return self.mark_interrupted(task["id"], "file", url)
-            if rc == 0:
+            except OSError as exc:
+                print(f"[!] aria2c could not start: {exc}")
+            if aria_rc == 0:
                 self.log("file", "OK", url)
                 self.tasks.update(task["id"], status="completed", exit_code=0)
                 if self.config.data["auto_open"]:
                     self.open_folder(target)
                 return 0
+            if fallback_name != requested_name:
+                print("[!] aria2c failed; retrying with the filename from the URL.")
+                retry_args = aria_args + ["-o", fallback_name, url]
+                try:
+                    aria_rc = subprocess.run(retry_args).returncode
+                except KeyboardInterrupt:
+                    return self.mark_interrupted(task["id"], "file", url)
+                except OSError as exc:
+                    print(f"[!] aria2c filename retry could not start: {exc}")
+                if aria_rc == 0:
+                    self.log("file", "OK", url)
+                    self.tasks.update(task["id"], status="completed", exit_code=0)
+                    if self.config.data["auto_open"]:
+                        self.open_folder(target)
+                    return 0
+            print("[!] aria2c failed after its filename retry; falling back to curl.")
 
         curl = shutil.which("curl")
         if not curl:
-            print("[ALIF] ERROR: neither aria2c nor curl is available.")
-            self.tasks.update(task["id"], status="failed", exit_code=127)
-            return 127
-        output = safe_filename(filename or Path(urlsplit(url).path).name)
+            if aria2:
+                print("[ALIF] ERROR: aria2c failed and curl fallback is unavailable.")
+            else:
+                print("[ALIF] ERROR: neither aria2c nor curl is available.")
+            exit_code = aria_rc if aria2 else 127
+            self.tasks.update(task["id"], status="failed", exit_code=exit_code)
+            self.log("file", "FAIL", url)
+            return exit_code
+        output = requested_name or fallback_name
         output_path = safe_output_path(target, output)
+        curl_args = [
+            curl,
+            "--fail",
+            "--show-error",
+            "--location",
+            "--continue-at",
+            "-",
+            "--retry",
+            "5",
+            "--retry-connrefused",
+            "--retry-delay",
+            "2",
+            "--connect-timeout",
+            "30",
+            "--user-agent",
+            "Mozilla/5.0",
+            "--output",
+            str(output_path),
+        ]
+        if self.config.data["proxy"]:
+            curl_args += ["--proxy", str(self.config.data["proxy"])]
+        if self.config.data["rate"]:
+            curl_args += ["--limit-rate", str(self.config.data["rate"])]
+        curl_args.append(url)
         try:
-            rc = subprocess.run([
-                curl,
-                "--fail",
-                "--show-error",
-                "--location",
-                "--continue-at",
-                "-",
-                "--retry",
-                "5",
-                "--retry-connrefused",
-                "--retry-delay",
-                "2",
-                "--connect-timeout",
-                "30",
-                "--output",
-                str(output_path),
-                url,
-            ]).returncode
+            rc = subprocess.run(curl_args).returncode
         except KeyboardInterrupt:
             return self.mark_interrupted(task["id"], "file", url)
+        except OSError as exc:
+            print(f"[ALIF] ERROR: curl could not start: {exc}")
+            rc = 127
         status = "OK" if rc == 0 else "FAIL"
         self.log("file", status, url)
         self.tasks.update(task["id"], status="completed" if rc == 0 else "failed", exit_code=rc)
+        if rc == 0:
+            print(f"\n[ALIF] Download completed successfully.\nSaved in: {target}")
+            if self.config.data["auto_open"]:
+                self.open_folder(target)
         return rc
 
     def torrent(self, source: str) -> int:

@@ -20,7 +20,7 @@ cW="\033[97m"
 cD="\033[90m"
 P_ARR="${cG}[>]${c0}"
 
-APP_VER="31.5"
+APP_VER="31.6"
 CFG_DIR="$HOME/.alif_engine"
 CFG_FILE="$CFG_DIR/config.conf"
 LOG_FILE="$CFG_DIR/history.log"
@@ -82,7 +82,7 @@ if [ "$AUTO_UPDATE" -eq 1 ]; then
     if [ ! -f "$UPDATER" ]; then
         mkdir -p "$(dirname "$UPDATER")"
         if curl -fsSL --retry 2 \
-            "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.5/platform/updater.py" \
+            "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.6/platform/updater.py" \
             -o "$UPDATER.tmp"; then
             mv "$UPDATER.tmp" "$UPDATER"
         else
@@ -774,7 +774,7 @@ show_readme() {
     clear
     show_logo
     cat << 'EOF' > "$README_FILE"
-    ALIF CYBER ENGINE V31.5 - USER MANUAL
+    ALIF CYBER ENGINE V31.6 - USER MANUAL
     =======================================================
     1. MEDIA DOWNLOAD [1] : YouTube, FB, IG, TikTok, X (Anti-Block ready).
     2. PLAYLIST [2]       : Download full playlist.

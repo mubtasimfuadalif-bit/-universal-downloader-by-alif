@@ -15,24 +15,41 @@ def remove(path: Path) -> None:
         shutil.rmtree(path)
 
 
-def remove_profile_path(profile: Path) -> None:
-    if not profile.is_file():
-        return
-    lines = profile.read_text(encoding="utf-8").splitlines()
-    filtered: list[str] = []
+def remove_shell_path_entries(home: Path) -> None:
     alif_marker = "# Added by ALIF CYBER Engine"
+    end_marker = "# End ALIF CYBER Engine"
     path_entry = 'export PATH="$HOME/.local/bin:$PATH"'
-    skip_path_entry = False
-    for line in lines:
-        if line == alif_marker:
-            skip_path_entry = True
+    for startup_file in (
+        home / ".profile",
+        home / ".bashrc",
+        home / ".zshrc",
+        home / ".bash_profile",
+        home / ".zprofile",
+    ):
+        if not startup_file.is_file():
             continue
-        if skip_path_entry and line == path_entry:
-            skip_path_entry = False
+        lines = startup_file.read_text(encoding="utf-8").splitlines()
+        if alif_marker not in lines:
             continue
-        skip_path_entry = False
-        filtered.append(line)
-    profile.write_text("\n".join(filtered).rstrip("\n") + ("\n" if filtered else ""), encoding="utf-8")
+        filtered: list[str] = []
+        index = 0
+        while index < len(lines):
+            if lines[index] != alif_marker:
+                filtered.append(lines[index])
+                index += 1
+                continue
+            if index + 1 < len(lines) and lines[index + 1] == path_entry:
+                index += 2
+                continue
+            index += 1
+            while index < len(lines) and lines[index] != end_marker:
+                index += 1
+            if index < len(lines):
+                index += 1
+        startup_file.write_text(
+            "\n".join(filtered).rstrip("\n") + ("\n" if filtered else ""),
+            encoding="utf-8",
+        )
 
 
 def main() -> int:
@@ -54,7 +71,7 @@ def main() -> int:
     keep_config = keep_config not in ("n", "no")
     for path in owned:
         remove(path)
-    remove_profile_path(home / ".profile")
+    remove_shell_path_entries(home)
     if not keep_config:
         remove(home / ".config" / "alif")
 

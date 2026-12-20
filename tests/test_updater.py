@@ -185,7 +185,7 @@ class UpdaterTest(unittest.TestCase):
         output = io.StringIO()
         with (
             patch.object(sys, "argv", [
-                "updater.py", "--platform", "linux", "--app-version", "31.5",
+                "updater.py", "--platform", "linux", "--app-version", "31.6",
                 "--yt-dlp-dir", "/tmp/alif-test-bin",
             ]),
             patch.object(updater, "update_ytdlp_binary", side_effect=KeyboardInterrupt),

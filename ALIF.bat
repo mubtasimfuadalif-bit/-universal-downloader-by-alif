@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
-set "APP_VER=31.5"
+set "APP_VER=31.6"
 title ALIF CYBER ENGINE V!APP_VER!
 mode con cols=120 lines=45 >nul 2>&1
 
@@ -1220,7 +1220,7 @@ if not defined PY_CMD (
 )
 if not exist "!CFG_DIR!\updater.py" (
     echo(!cC!   !P_ARR! Installing the verified-updater bootstrap...!c0!
-    curl.exe --fail --location --silent --show-error --retry 2 "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.5/platform/updater.py" -o "!CFG_DIR!\updater.py.tmp"
+    curl.exe --fail --location --silent --show-error --retry 2 "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.6/platform/updater.py" -o "!CFG_DIR!\updater.py.tmp"
     if errorlevel 1 (
         del /q "!CFG_DIR!\updater.py.tmp" >nul 2>&1
         echo(!cY!   [!] Updater bootstrap download failed; the installed version was kept.!c0!

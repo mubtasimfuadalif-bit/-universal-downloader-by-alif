@@ -13,7 +13,7 @@ from pathlib import Path
 
 APP_NAME = "ALIF CYBER Engine"
 COMMAND = "alif"
-VERSION = "31.5"
+VERSION = "31.6"
 
 
 def run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -193,17 +193,32 @@ def create_launcher(app: Path, icon: Path) -> Path:
 
 
 def update_shell_environment() -> None:
-    bin_dir = str(Path.home() / ".local" / "bin")
-    path = os.environ.get("PATH", "")
-    if bin_dir in path.split(os.pathsep):
-        return
-    profile = Path.home() / ".profile"
+    home = Path.home()
     marker = "# Added by ALIF CYBER Engine"
-    if profile.is_file() and marker in profile.read_text(encoding="utf-8"):
-        return
-    with profile.open("a", encoding="utf-8") as handle:
-        handle.write(f"\n{marker}\n")
-        handle.write('export PATH="$HOME/.local/bin:$PATH"\n')
+    end_marker = "# End ALIF CYBER Engine"
+    path_entry = 'export PATH="$HOME/.local/bin:$PATH"'
+    managed_block = (
+        f"{marker}\n"
+        'case ":$PATH:" in\n'
+        '    *":$HOME/.local/bin:"*) ;;\n'
+        f'    *) {path_entry} ;;\n'
+        "esac\n"
+        f"{end_marker}\n"
+    )
+    startup_files = [home / ".profile", home / ".bashrc", home / ".zshrc"]
+    startup_files.extend(
+        startup_file
+        for startup_file in (home / ".bash_profile", home / ".zprofile")
+        if startup_file.is_file()
+    )
+    for startup_file in startup_files:
+        contents = startup_file.read_text(encoding="utf-8") if startup_file.is_file() else ""
+        if marker in contents or path_entry in contents.splitlines():
+            continue
+        with startup_file.open("a", encoding="utf-8") as handle:
+            if contents and not contents.endswith("\n"):
+                handle.write("\n")
+            handle.write("\n" + managed_block)
 
 
 def main() -> int:
@@ -237,12 +252,12 @@ def main() -> int:
 
     print("\n[ALIF] Installation complete.")
     print(f"  Application : {app}")
-    print(f"  Command     : ~/.local/bin/alif")
+    print(f"  Terminal command : alif (in a new terminal)")
     print(f"  Launcher    : {launcher}")
-    print("\nOpen a new terminal, or run:")
-    print("  alif")
-    print("If 'alif' is not found in this terminal:")
-    print('  export PATH="$HOME/.local/bin:$PATH"')
+    print("\nIn this terminal, run:")
+    print('  export PATH="$HOME/.local/bin:$PATH" && alif')
+    print("Or launch directly with:")
+    print("  ~/.local/bin/alif")
     return 0
 
 

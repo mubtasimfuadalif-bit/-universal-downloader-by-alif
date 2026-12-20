@@ -37,7 +37,7 @@ class TerminalUITest(unittest.TestCase):
         self.assertEqual(ui.reset, "")
 
     def test_dependency_versions_are_compact_wrapped_and_required_runtime_is_clear(self) -> None:
-        ui = TerminalUI("31.5")
+        ui = TerminalUI("31.6")
         ui.enabled = False
         ui.width = 72
         values = {
@@ -56,7 +56,7 @@ class TerminalUITest(unittest.TestCase):
         self.assertTrue(any("ffmpeg: 6.1.1" in line for line in lines))
         self.assertTrue(any("quickjs: MISSING" in line for line in lines))
         self.assertNotIn("Copyright", output.getvalue())
-        self.assertIn("V31.5", output.getvalue())
+        self.assertIn("V31.6", output.getvalue())
 
     def test_dashboard_main_menu_renders_and_exits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

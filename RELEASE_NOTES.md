@@ -1,4 +1,25 @@
-# Universal Downloader by Alif v31.5
+# Universal Downloader by Alif v31.6
+
+## Linux terminal and download reliability
+
+- Installer configures `~/.local/bin` for login and interactive Bash/Zsh shells. PATH edits are idempotent, guarded against duplicate entries, and removed cleanly by the uninstaller.
+- Installer output distinguishes new-terminal use from the current terminal and gives both a PATH export command and a direct `~/.local/bin/alif` launch command.
+- Verified the installed command from outside the source/project directory.
+- Linux media and fragment retries now match Windows at 10. Direct-file downloads use resumable aria2 multi-connection retries, a safe URL-filename retry, and resumable curl fallback.
+- Curl fallback honors configured proxy/rate limits and records completion/failure consistently.
+- Existing v31.3-v31.5 users should rerun the v31.6 installer once. No user config or downloaded files are removed.
+
+## Verification
+
+- Full unit suite, Python compilation, Termux shell syntax, installer PATH/idempotency/uninstall tests, wrapper-from-other-directory smoke test, and local HTTP success/404 tests passed.
+- Native Windows, Termux, and Linux Mint/Cinnamon execution remain for target devices.
+
+## Release asset
+
+- ZIP: `dist/Universal-Downloader-by-Alif-v31.6.zip`
+- SHA-256 sidecar: `dist/Universal-Downloader-by-Alif-v31.6.zip.sha256`
+
+## Previous v31.5 reliable and interruptible updater downloads
 
 ## Reliable and interruptible updater downloads
 

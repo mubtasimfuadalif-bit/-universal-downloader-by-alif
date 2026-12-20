@@ -83,6 +83,8 @@ class LinuxRecoveryFlowTest(unittest.TestCase):
     def test_direct_file_http_error_is_not_reported_as_success(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             engine = self.run_engine(Path(tmp))
+            engine.config.data["proxy"] = "http://127.0.0.1:8080"
+            engine.config.data["rate"] = "5M"
             with (
                 patch.object(alif.shutil, "which", side_effect=lambda name: "/usr/bin/curl" if name == "curl" else None),
                 patch.object(alif.subprocess, "run", return_value=CompletedProcess(["curl"], 22)) as run,
@@ -91,7 +93,73 @@ class LinuxRecoveryFlowTest(unittest.TestCase):
                 result = engine.direct_file("https://example.com/missing.iso")
             self.assertEqual(result, 22)
             self.assertIn("--fail", run.call_args.args[0])
+            self.assertIn("--proxy", run.call_args.args[0])
+            self.assertIn("http://127.0.0.1:8080", run.call_args.args[0])
+            self.assertIn("--limit-rate", run.call_args.args[0])
+            self.assertIn("5M", run.call_args.args[0])
             self.assertEqual(engine.tasks.list()[0]["status"], "failed")
+
+    def test_direct_file_retries_aria2_with_url_filename_then_falls_back_to_curl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self.run_engine(Path(tmp))
+            calls: list[list[str]] = []
+
+            def run(command: list[str]) -> CompletedProcess:
+                calls.append(command)
+                return CompletedProcess(command, 0 if len(calls) == 3 else 1)
+
+            with (
+                patch.object(
+                    alif.shutil,
+                    "which",
+                    side_effect=lambda name: f"/usr/bin/{name}" if name in ("aria2c", "curl") else None,
+                ),
+                patch.object(alif.subprocess, "run", side_effect=run),
+                patch.object(alif.UI, "message"),
+            ):
+                result = engine.direct_file(
+                    "https://example.com/files/test%20file.iso?token=abc",
+                    filename="custom.iso",
+                )
+
+            self.assertEqual(result, 0)
+            self.assertIn("-o", calls[0])
+            self.assertIn("custom.iso", calls[0])
+            self.assertIn("-o", calls[1])
+            self.assertIn("test file.iso", calls[1])
+            self.assertIn("--continue-at", calls[2])
+            self.assertIn("--fail", calls[2])
+            self.assertTrue(calls[2][calls[2].index("--output") + 1].endswith("/custom.iso"))
+            self.assertEqual(engine.tasks.list()[0]["status"], "completed")
+
+    def test_direct_file_aria2_filename_retry_can_succeed_without_curl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self.run_engine(Path(tmp))
+            calls: list[list[str]] = []
+
+            def run(command: list[str]) -> CompletedProcess:
+                calls.append(command)
+                return CompletedProcess(command, 0 if len(calls) == 2 else 1)
+
+            with (
+                patch.object(alif.shutil, "which", side_effect=lambda name: "/usr/bin/aria2c" if name == "aria2c" else None),
+                patch.object(alif.subprocess, "run", side_effect=run),
+                patch.object(alif.UI, "message"),
+            ):
+                result = engine.direct_file("https://example.com/files/archive.tar.gz?download=1")
+
+            self.assertEqual(result, 0)
+            self.assertEqual(len(calls), 2)
+            self.assertIn("archive.tar.gz", calls[1])
+            self.assertIn("--content-disposition-default-utf8=true", calls[0])
+            self.assertEqual(engine.tasks.list()[0]["status"], "completed")
+
+    def test_linux_media_retry_counts_match_windows_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self.run_engine(Path(tmp))
+            args = engine.extra_args()
+            self.assertEqual(args[args.index("--retries") + 1], "10")
+            self.assertEqual(args[args.index("--fragment-retries") + 1], "10")
 
     def test_custom_playlist_format_preserves_playlist_selection_and_clip(self) -> None:
         engine = SimpleNamespace(media=lambda *args: args)
