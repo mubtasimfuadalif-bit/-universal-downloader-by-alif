@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile Python
-        run: python3 -m compileall -q core platform/linux tests install.py install
+        run: python3 -m compileall -q core platform tests install.py install
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -v
 
@@ -34,7 +34,7 @@ jobs:
           import hashlib
           import zipfile
           root = Path(".")
-          out = root / "dist" / "Universal-Downloader-by-Alif-v31.3.zip"
+          out = root / "dist" / "Universal-Downloader-by-Alif-v31.4.zip"
           excluded = {".git", "dist", "__pycache__"}
           with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
               for path in sorted(root.rglob("*")):

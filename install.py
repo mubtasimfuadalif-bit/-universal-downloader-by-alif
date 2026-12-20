@@ -22,15 +22,16 @@ import urllib.error
 from pathlib import Path
 
 
-VERSION = "31.3"
+VERSION = "31.4"
 REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
-RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.3"
+RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.4"
 BAT_URL = f"{RAW}/ALIF.bat"
 SH_URL = f"{RAW}/ALIF.sh"
 LINUX_URL = f"{RAW}/platform/linux/alif.py"
 LINUX_UI_URL = f"{RAW}/platform/linux/ui.py"
 ICON_URL = f"{RAW}/ALIF.ico"
 LINUX_ICON_URL = f"{RAW}/assets/icons/alif.svg"
+UPDATER_URL = f"{RAW}/platform/updater.py"
 
 
 def run(command: list[str], check: bool = False) -> bool:
@@ -151,7 +152,6 @@ def install_windows() -> int:
     print("\n[+] Windows detected. Starting setup...")
 
     packages = (
-        ("yt-dlp", "yt-dlp.yt-dlp"),
         ("aria2c", "aria2.aria2"),
         ("ffmpeg", "Gyan.FFmpeg"),
     )
@@ -175,6 +175,25 @@ def install_windows() -> int:
 
     if not install_windows_quickjs():
         print("[!] QuickJS is a required runtime; Windows setup cannot continue without it.")
+        return 1
+
+    app_dir = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "ALIF_Engine"
+    updater = app_dir / "updater.py"
+    if not download(UPDATER_URL, updater):
+        return 1
+    ytdlp_dir = app_dir / "bin"
+    if not run([
+        sys.executable,
+        str(updater),
+        "--platform",
+        "windows",
+        "--app-version",
+        VERSION,
+        "--skip-app",
+        "--yt-dlp-dir",
+        str(ytdlp_dir),
+    ]):
+        print("[!] Could not install a verified current yt-dlp release.")
         return 1
 
     bat = Path(os.environ.get("USERPROFILE", Path.home())) / "ALIF_CYBER.bat"
@@ -216,7 +235,7 @@ def install_windows() -> int:
 
     print("\n[+] INSTALLATION COMPLETE")
     print("[+] Check your Desktop for 'ALIF CYBER'.")
-    print("[+] To update the application, run this installer again.")
+    print("[+] Verified application and yt-dlp updates are checked automatically on launch.")
     return 0
 
 
@@ -242,11 +261,14 @@ def install_termux() -> int:
     script = home / "alif.sh"
     if not download(SH_URL, script):
         return 1
+    prefix = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
+    updater_dir = prefix / "share" / "alif"
+    if not download(UPDATER_URL, updater_dir / "updater.py"):
+        return 1
 
     script.write_text(script.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n"), encoding="utf-8")
     script.chmod(0o755)
 
-    prefix = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr"))
     bin_dir = prefix / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     wrapper = bin_dir / "alif"
@@ -282,7 +304,6 @@ def install_linux(platform_name: str) -> int:
     missing = [
         package
         for package, command in (
-            ("yt-dlp", "yt-dlp"),
             ("aria2", "aria2c"),
             ("ffmpeg", "ffmpeg"),
             ("quickjs", "qjs"),
@@ -305,7 +326,7 @@ def install_linux(platform_name: str) -> int:
         if not run([*privilege, "apt-get", "install", "-y", *missing]):
             print("[!] apt package installation failed.")
             return 1
-        if any(not command_available(command) for command in ("yt-dlp", "aria2c", "ffmpeg")) or not quickjs_available():
+        if any(not command_available(command) for command in ("aria2c", "ffmpeg")) or not quickjs_available():
             print("[!] One or more required download tools are still unavailable after apt install.")
             return 1
 
@@ -324,6 +345,8 @@ def install_linux(platform_name: str) -> int:
     if not download(LINUX_URL, app):
         return 1
     app.chmod(0o755)
+    if not download(UPDATER_URL, data_dir / "updater.py"):
+        return 1
 
     for core_file in (
         "configuration.py",
@@ -342,6 +365,21 @@ def install_linux(platform_name: str) -> int:
         if not download(url, destination / core_file):
             return 1
     if not download(LINUX_UI_URL, data_dir / "ui.py"):
+        return 1
+
+    ytdlp_dir = home / ".local" / "bin"
+    if not run([
+        sys.executable,
+        str(data_dir / "updater.py"),
+        "--platform",
+        "linux",
+        "--app-version",
+        VERSION,
+        "--skip-app",
+        "--yt-dlp-dir",
+        str(ytdlp_dir),
+    ]):
+        print("[!] Could not install a verified current yt-dlp release.")
         return 1
 
     icon = icon_dir / "alif.svg"

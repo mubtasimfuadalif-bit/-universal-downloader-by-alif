@@ -1,5 +1,13 @@
 # Changelog
 
+## v31.4
+
+- Fixed Linux direct-file downloads falsely treating HTTP error responses as successful transfers.
+- Replaced stale distro yt-dlp installs with official, SHA-256-verified Linux/Windows release binaries; Termux updates yt-dlp through signed packages.
+- Added verified automatic ALIF updates on launch across Linux, Windows, and Termux, with staged file replacement and rollback on failure.
+- Fixed Linux custom playlist formats losing playlist selections, stopped recursive quality-menu failures, and use real QuickJS startup status before JS recovery.
+- Added regression tests for download HTTP failures, update verification/rollback, app-file preservation, architecture assets, and playlist format routing.
+
 ## v31.3
 
 - Made QuickJS a required, persistent runtime on Windows, Linux, and Termux; installers validate that `qjs` starts before reporting completion.

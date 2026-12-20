@@ -1,24 +1,9 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
-set "APP_VER=31.3"
+set "APP_VER=31.4"
 title ALIF CYBER ENGINE V!APP_VER!
 mode con cols=120 lines=45 >nul 2>&1
-
-:: ======================================================================
-:: AUTO-UPDATER
-:: ======================================================================
-title Checking for Updates...
-for /f "delims=" %%v in ('curl.exe -sL "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/main/version.txt"') do set "REMOTE_VER=%%v"
-if defined REMOTE_VER (
-    if not "!REMOTE_VER!"=="!APP_VER!" (
-        echo [!] New update found ^(!REMOTE_VER!^). Updating...
-        curl.exe -sL "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/main/ALIF.bat" -o "%~f0"
-        echo [OK] Updated to V!REMOTE_VER!. Please restart the engine.
-        pause
-        exit
-    )
-)
 
 :: ======================================================================
 :: [01] ANSI COLOR ENGINE
@@ -74,7 +59,7 @@ call :VNUM SPLITS 1 64 16
 call :VNUM FRAGMENTS 1 32 8
 call :VNUM SLEEP 0 60 0
 if /i not "!UILANG!"=="BN" set "UILANG=EN"
-if /i not "!UPDATE_CHANNEL!"=="stable" if /i not "!UPDATE_CHANNEL!"=="master" set "UPDATE_CHANNEL=nightly"
+if /i not "!UPDATE_CHANNEL!"=="stable" if /i not "!UPDATE_CHANNEL!"=="master" set "UPDATE_CHANNEL=stable"
 call :SET_DIRS
 set "PATH=!CFG_DIR!\bin;%PATH%"
 call :SET_LANG
@@ -90,6 +75,10 @@ if "!QJS_OK!"=="0" (
     echo(!cY!       Check internet access and Windows architecture, then relaunch.!c0!
     pause
     exit /b 1
+)
+if "!AUTO_UPDATE!"=="1" (
+    call :RUN_VERIFIED_UPDATES
+    if errorlevel 10 exit /b 0
 )
 call :CALC_FREE
 
@@ -129,12 +118,6 @@ if "!_NEED_CORE!"=="1" (
     echo(!cY!   Installing required download tools...!c0!
     call :AUTO_INSTALL
     if errorlevel 1 exit /b 1
-)
-if "!AUTO_UPDATE!"=="1" if "!YTDLP_OK!"=="1" if not "!LAST_UPDATE!"=="!TODAY!" (
-    yt-dlp --update-to !UPDATE_CHANNEL! >nul 2>&1
-    set "LAST_UPDATE=!TODAY!"
-    call :SAVE_CONFIG
-    call :PROBE
 )
 ping -n 2 127.0.0.1 >nul
 goto MAIN_MENU
@@ -765,7 +748,7 @@ echo(!cD!   --- BEHAVIOR ---!c0!
 echo    !cY![K]!c0! Open Folder When Done ...... !D_AUTO_OPEN!
 echo    !cY![L]!c0! Sound Notification ......... !D_NOTIFY!
 echo    !cY![M]!c0! Auto-Update Daily .......... !D_AUTO_UPDATE!
-echo    !cY![O]!c0! Update Channel ............. !UPDATE_CHANNEL!
+echo    !cD!Verified update channel .......... STABLE!c0!
 echo    !cY![P]!c0! Boot Animation ............. !D_BOOT_ANIM!
 echo.
 echo    !cY![R]!c0! Reset Defaults      !cY![X]!c0! Return to Dashboard
@@ -796,15 +779,8 @@ if /i "!sc!"=="K" (call :TOGGLE AUTO_OPEN & goto SETTINGS)
 if /i "!sc!"=="L" (call :TOGGLE NOTIFY & goto SETTINGS)
 if /i "!sc!"=="M" (call :TOGGLE AUTO_UPDATE & goto SETTINGS)
 if /i "!sc!"=="P" (call :TOGGLE BOOT_ANIM & goto SETTINGS)
-if /i "!sc!"=="O" goto SET_CHANNEL
 if /i "!sc!"=="R" (call :DEFAULTS & call :SAVE_CONFIG & goto SETTINGS)
 if /i "!sc!"=="X" goto MAIN_MENU
-goto SETTINGS
-
-:SET_CHANNEL
-choice /c SNM /n /m "    Update channel: [S]table  [N]ightly  [M]aster  "
-if errorlevel 3 (set "UPDATE_CHANNEL=master") else if errorlevel 2 (set "UPDATE_CHANNEL=nightly") else (set "UPDATE_CHANNEL=stable")
-call :SAVE_CONFIG
 goto SETTINGS
 
 :: ======================================================================
@@ -835,7 +811,12 @@ echo(!cC!  ---------------------------------------------------------------------
 set "dc="
 set /p "dc=    !P_ARR! Select action: "
 call :CLEAN dc
-if /i "!dc!"=="U" (call :DO_UPDATE & pause & goto DIAGNOSE)
+if /i "!dc!"=="U" (
+    call :DO_UPDATE
+    if errorlevel 10 exit /b 0
+    pause
+    goto DIAGNOSE
+)
 if /i "!dc!"=="W" (call :AUTO_INSTALL & goto DIAGNOSE)
 if /i "!dc!"=="P" (call :PIP_INSTALL bgutil-ytdlp-pot-provider & goto DIAGNOSE)
 if /i "!dc!"=="I" (call :PIP_INSTALL curl_cffi & goto DIAGNOSE)
@@ -847,8 +828,9 @@ if /i "!dc!"=="X" goto MAIN_MENU
 goto DIAGNOSE
 
 :UPDATE_NOW
-call :HEADER "ENGINE UPDATE  //  channel: !UPDATE_CHANNEL!"
+call :HEADER "VERIFIED ENGINE UPDATE"
 call :DO_UPDATE
+if errorlevel 10 exit /b 0
 pause
 goto MAIN_MENU
 
@@ -1228,22 +1210,36 @@ echo(!cG!   [OK] Install step finished. If a tool still shows missing, restart t
 pause
 exit /b
 
-:DO_UPDATE
-if "!YTDLP_OK!"=="0" (
-    echo(!cR!   yt-dlp is not installed. Use Diagnose then W.!c0!
-    exit /b
+:RUN_VERIFIED_UPDATES
+if not defined PY_CMD (
+    echo(!cY!   [!] Python unavailable; verified automatic updates are skipped.!c0!
+    exit /b 1
 )
-echo(!cC!   !P_ARR! Updating yt-dlp ^(!UPDATE_CHANNEL!^) ...!c0!
-yt-dlp --update-to !UPDATE_CHANNEL!
-if errorlevel 1 (
-    echo(!cY!   Self-update failed - trying winget ...!c0!
-    where winget >nul 2>&1
-    if not errorlevel 1 winget upgrade -e --id yt-dlp.yt-dlp --silent --accept-source-agreements --accept-package-agreements
+if not exist "!CFG_DIR!\updater.py" (
+    echo(!cC!   !P_ARR! Installing the verified-updater bootstrap...!c0!
+    curl.exe --fail --location --silent --show-error --retry 2 "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.4/platform/updater.py" -o "!CFG_DIR!\updater.py.tmp"
+    if errorlevel 1 (
+        echo(!cY!   [!] Updater bootstrap download failed; the installed version was kept.!c0!
+        exit /b 1
+    )
+    move /y "!CFG_DIR!\updater.py.tmp" "!CFG_DIR!\updater.py" >nul
+    if errorlevel 1 exit /b 1
 )
-set "LAST_UPDATE=!TODAY!"
-call :SAVE_CONFIG
+echo(!cC!   !P_ARR! Checking signed release metadata and SHA-256 digests...!c0!
+!PY_CMD! "!CFG_DIR!\updater.py" --platform windows --app-version "!APP_VER!" --target "%~f0" --updater-target "!CFG_DIR!\updater.py" --yt-dlp-dir "!CFG_DIR!\bin"
+set "_UPDATE_RC=!errorlevel!"
+if "!_UPDATE_RC!"=="10" (
+    echo(!cG!   [OK] Verified ALIF update installed. Restarting...!c0!
+    start "" "%~f0"
+    exit /b 10
+)
+if not "!_UPDATE_RC!"=="0" echo(!cY!   [!] Update failed safely; the installed versions were kept.!c0!
+call :REFRESH_PATH
 call :PROBE
-echo(!cG!   Current version: !YTDLP_VER!!c0!
+exit /b !_UPDATE_RC!
+
+:DO_UPDATE
+call :RUN_VERIFIED_UPDATES
 exit /b
 
 :PIP_INSTALL

@@ -13,7 +13,7 @@ from pathlib import Path
 
 APP_NAME = "ALIF CYBER Engine"
 COMMAND = "alif"
-VERSION = "31.3"
+VERSION = "31.4"
 
 
 def run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -131,6 +131,10 @@ def copy_application() -> tuple[Path, Path]:
     shutil.copy2(source, app)
     app.chmod(0o755)
     shutil.copy2(root / "platform" / "linux" / "ui.py", data_dir / "ui.py")
+    updater = root / "platform" / "updater.py"
+    if not updater.is_file():
+        raise RuntimeError(f"Missing updater source: {updater}")
+    shutil.copy2(updater, data_dir / "updater.py")
 
     source_core = root / "core"
     target_core = data_dir / "core"
@@ -217,6 +221,19 @@ def main() -> int:
     app, icon = copy_application()
     launcher = create_launcher(app, icon)
     update_shell_environment()
+    update_result = run([
+        sys.executable,
+        str(Path.home() / ".local" / "share" / "alif" / "updater.py"),
+        "--platform",
+        "linux",
+        "--app-version",
+        VERSION,
+        "--skip-app",
+        "--yt-dlp-dir",
+        str(Path.home() / ".local" / "bin"),
+    ], check=False)
+    if update_result.returncode != 0:
+        raise RuntimeError("Could not install a verified current yt-dlp release")
 
     print("\n[ALIF] Installation complete.")
     print(f"  Application : {app}")

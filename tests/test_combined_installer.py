@@ -105,7 +105,7 @@ class CombinedInstallerTest(unittest.TestCase):
 
             def download(_url: str, destination: Path) -> bool:
                 destinations.append(destination)
-                return destination.name == "ALIF_CYBER.bat"
+                return destination.name in ("ALIF_CYBER.bat", "updater.py")
 
             with (
                 patch.dict(combined_installer.os.environ, {"USERPROFILE": tmp}),
@@ -117,7 +117,7 @@ class CombinedInstallerTest(unittest.TestCase):
             ):
                 self.assertEqual(combined_installer.install_windows(), 0)
 
-            self.assertEqual(destinations[0], profile / "ALIF_CYBER.bat")
+            self.assertIn(profile / "ALIF_CYBER.bat", destinations)
 
     def test_termux_install_stops_when_required_packages_fail(self) -> None:
         with (

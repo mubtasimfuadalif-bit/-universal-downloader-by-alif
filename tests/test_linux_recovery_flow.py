@@ -3,6 +3,8 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import sys
@@ -77,6 +79,43 @@ class LinuxRecoveryFlowTest(unittest.TestCase):
             self.assertIn("--cookies-from-browser", command)
             self.assertIn("firefox", command)
             self.assertIn("The browser will not be closed", ask.call_args.args[0])
+
+    def test_direct_file_http_error_is_not_reported_as_success(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self.run_engine(Path(tmp))
+            with (
+                patch.object(alif.shutil, "which", side_effect=lambda name: "/usr/bin/curl" if name == "curl" else None),
+                patch.object(alif.subprocess, "run", return_value=CompletedProcess(["curl"], 22)) as run,
+                patch.object(alif.UI, "message"),
+            ):
+                result = engine.direct_file("https://example.com/missing.iso")
+            self.assertEqual(result, 22)
+            self.assertIn("--fail", run.call_args.args[0])
+            self.assertEqual(engine.tasks.list()[0]["status"], "failed")
+
+    def test_custom_playlist_format_preserves_playlist_selection_and_clip(self) -> None:
+        engine = SimpleNamespace(media=lambda *args: args)
+        with (
+            patch.object(alif.UI, "clear"),
+            patch.object(alif.UI, "title"),
+            patch.object(alif.UI, "panel"),
+            patch.object(alif, "ask", side_effect=["invalid", "c", "best[height<=720]", "2-4"]),
+            patch.object(alif.UI, "message"),
+        ):
+            result = alif.quality_menu(
+                engine,
+                "https://example.com/playlist",
+                playlist=True,
+                clip_args=("--download-sections", "*00:00:02-00:00:04"),
+            )
+        self.assertEqual(result[:5], (
+            "https://example.com/playlist",
+            "best[height<=720]",
+            "video",
+            True,
+            "2-4",
+        ))
+        self.assertEqual(result[5], ("--download-sections", "*00:00:02-00:00:04"))
 
 
 if __name__ == "__main__":
