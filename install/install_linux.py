@@ -13,7 +13,7 @@ from pathlib import Path
 
 APP_NAME = "ALIF CYBER Engine"
 COMMAND = "alif"
-VERSION = "31.2"
+VERSION = "31.3"
 
 
 def run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -42,16 +42,40 @@ def command_exists(command: str) -> bool:
     return shutil.which(command) is not None
 
 
+def quickjs_works() -> bool:
+    executable = shutil.which("qjs")
+    if not executable:
+        return False
+    try:
+        return subprocess.run(
+            [executable, "-e", "1+1"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def install_dependencies() -> bool:
     print("\nChecking dependencies...")
     required = {
         "yt-dlp": "yt-dlp",
         "aria2c": "aria2c",
         "ffmpeg": "ffmpeg",
+        "QuickJS": "qjs",
     }
-    missing = [name for name, command in required.items() if not command_exists(command)]
-
-    status = {"yt-dlp": command_exists("yt-dlp"), "aria2c": command_exists("aria2c"), "ffmpeg": command_exists("ffmpeg")}
+    status = {
+        "yt-dlp": command_exists("yt-dlp"),
+        "aria2c": command_exists("aria2c"),
+        "ffmpeg": command_exists("ffmpeg"),
+        "QuickJS (required)": quickjs_works(),
+    }
+    missing = [
+        name
+        for name, command in required.items()
+        if not (status["QuickJS (required)"] if name == "QuickJS" else command_exists(command))
+    ]
     for name, present in status.items():
         print(f"  [{('OK' if present else 'MISSING')}] {name}")
 
@@ -69,7 +93,12 @@ def install_dependencies() -> bool:
     if privilege and not command_exists("sudo"):
         print("[ALIF] ERROR: sudo is required to install missing packages.")
         return False
-    package_map = {"yt-dlp": "yt-dlp", "aria2c": "aria2", "ffmpeg": "ffmpeg"}
+    package_map = {
+        "yt-dlp": "yt-dlp",
+        "aria2c": "aria2",
+        "ffmpeg": "ffmpeg",
+        "QuickJS": "quickjs",
+    }
     packages = [package_map[name] for name in missing]
     if run([*privilege, "apt-get", "update"], check=False).returncode != 0:
         print("[ALIF] ERROR: package index update failed.")
@@ -77,7 +106,7 @@ def install_dependencies() -> bool:
     if run([*privilege, "apt-get", "install", "-y", *packages], check=False).returncode != 0:
         print("[ALIF] ERROR: package installation failed.")
         return False
-    if not all(command_exists(command) for command in ("yt-dlp", "aria2c", "ffmpeg")):
+    if not all(command_exists(command) for command in ("yt-dlp", "aria2c", "ffmpeg")) or not quickjs_works():
         print("[ALIF] ERROR: required download tools remain unavailable after apt install.")
         return False
     return True

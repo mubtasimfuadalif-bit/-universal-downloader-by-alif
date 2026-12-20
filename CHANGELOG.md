@@ -1,5 +1,12 @@
 # Changelog
 
+## v31.3
+
+- Made QuickJS a required, persistent runtime on Windows, Linux, and Termux; installers validate that `qjs` starts before reporting completion.
+- Linux and Termux setup now installs QuickJS with other core dependencies; Windows verifies the official QuickJS-NG release asset SHA-256 before installing it.
+- Changed the Linux dependency dashboard and diagnostics to identify QuickJS as required rather than optional.
+- Replaced the README with a compact three-platform install guide and clear QuickJS, security, troubleshooting, and platform notes.
+
 ## v31.2
 
 - Fixed terminal dependency status overflow by rendering concise versions and wrapping to the terminal width.

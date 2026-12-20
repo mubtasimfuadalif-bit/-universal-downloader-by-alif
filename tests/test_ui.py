@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import contextlib
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,8 +37,8 @@ class TerminalUITest(unittest.TestCase):
         self.assertEqual(ui.red, "")
         self.assertEqual(ui.reset, "")
 
-    def test_dependency_versions_are_compact_wrapped_and_optional_runtime_is_clear(self) -> None:
-        ui = TerminalUI("31.2")
+    def test_dependency_versions_are_compact_wrapped_and_required_runtime_is_clear(self) -> None:
+        ui = TerminalUI("31.3")
         ui.enabled = False
         ui.width = 72
         values = {
@@ -53,9 +55,9 @@ class TerminalUITest(unittest.TestCase):
         lines = output.getvalue().splitlines()
         self.assertTrue(all(len(line) <= 72 for line in lines if line.startswith("  ")))
         self.assertTrue(any("ffmpeg: 6.1.1" in line for line in lines))
-        self.assertTrue(any("quickjs: optional" in line for line in lines))
+        self.assertTrue(any("quickjs: MISSING" in line for line in lines))
         self.assertNotIn("Copyright", output.getvalue())
-        self.assertIn("V31.2", output.getvalue())
+        self.assertIn("V31.3", output.getvalue())
 
     def test_dashboard_main_menu_renders_and_exits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -80,12 +82,32 @@ class TerminalUITest(unittest.TestCase):
                 alif.ask("prompt")
 
     def test_update_check_distinguishes_app_from_download_tools(self) -> None:
-        with patch.object(alif, "check_github_release", return_value=UpdateCheck("31.2", "31.2", False, "https://example.com")):
+        with patch.object(alif, "check_github_release", return_value=UpdateCheck("31.3", "31.3", False, "https://example.com")):
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 self.assertEqual(alif.check_update(), 0)
-        self.assertIn("Application release v31.2 is current.", output.getvalue())
+        self.assertIn("Application release v31.3 is current.", output.getvalue())
         self.assertIn("does not update yt-dlp", output.getvalue())
+
+    def test_repair_installs_quickjs_when_present_binary_fails_startup(self) -> None:
+        engine = SimpleNamespace(
+            dependencies=lambda refresh=False: {
+                "yt-dlp": (True, "ready"),
+                "aria2": (True, "ready"),
+                "ffmpeg": (True, "ready"),
+                "quickjs": (False, "failed startup check"),
+            }
+        )
+        with (
+            patch.object(alif, "check_dependencies"),
+            patch.object(alif, "ask", side_effect=["w", "y"]),
+            patch.object(alif.shutil, "which", side_effect=lambda command: "/usr/bin/apt-get" if command == "apt-get" else None),
+            patch.object(alif.os, "geteuid", return_value=0),
+            patch.object(alif.subprocess, "run", return_value=subprocess.CompletedProcess(["apt-get"], 0)) as run,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            alif.diagnose(engine)
+        self.assertEqual(run.call_args_list[-1].args[0], ["apt-get", "install", "-y", "quickjs"])
 
 
 if __name__ == "__main__":

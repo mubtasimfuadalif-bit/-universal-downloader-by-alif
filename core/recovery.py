@@ -93,7 +93,7 @@ def classify_failure(output: str, return_code: int) -> Failure:
         return Failure(
             FailureKind.JS_CHALLENGE,
             "The extractor reports a JavaScript challenge it could not process.",
-            "Update yt-dlp. If QuickJS is installed, ALIF can try its documented yt-dlp runtime integration.",
+            "Update yt-dlp and verify the required QuickJS runtime (`qjs`) is installed and starts correctly.",
         )
 
     if any(token in text for token in (

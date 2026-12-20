@@ -1,8 +1,8 @@
-# v31.2 Test Report
+# v31.3 Test Report
 
 ## Passed
 
-- 37 Python tests covering URL validation, safe filenames/redaction, config validation, task storage, platform detection, version comparison, SHA-256 verification, failure classification, bounded retry policy, access-denial stop behavior, browser-cookie consent flow, QuickJS/client gating, Linux/combined installer behavior, dashboard rendering, update messaging, and clean EOF handling
+- 47 Python tests covering URL validation, safe filenames/redaction, config validation, task storage, platform detection, version comparison, SHA-256 verification, failure classification, bounded retry policy, access-denial stop behavior, browser-cookie consent flow, QuickJS/client gating and installation, Linux/combined installer behavior, dashboard rendering, update messaging, and clean EOF handling
 - Python compilation for shared core, Linux application, installer, uninstaller, tests, and combined installer
 - Termux shell syntax after CRLF normalization
 - Linux CLI `--version`
@@ -17,7 +17,7 @@
 ## Not Tested
 
 - Real yt-dlp, aria2c, and FFmpeg downloads: those dependencies are absent in this environment
-- QuickJS challenge execution: `qjs` is absent
+- Actual QuickJS engine startup on Windows/Linux/Termux: target runtime/platform binaries are unavailable in this environment
 - Cinnamon application-menu rendering and panel pinning
 - Desktop launcher trust/double-click behavior
 - Windows native execution
@@ -31,11 +31,11 @@
 - Terminal launcher from outside the project directory
 - Real media/direct/torrent/batch downloads
 - Queue persistence across process restarts
-- Update checking against the published v31.2 release
+- Update checking against the published v31.3 release
 - Windows `.bat` installer and shortcut
 - Termux `pkg` installer and `alif` wrapper
 
-The release archive checksum is distributed in `dist/Universal-Downloader-by-Alif-v31.2.zip.sha256`.
+The release archive checksum is distributed in `dist/Universal-Downloader-by-Alif-v31.3.zip.sha256`.
 
 ## Status Vocabulary
 

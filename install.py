@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import os
 import platform
+import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -20,9 +22,9 @@ import urllib.error
 from pathlib import Path
 
 
-VERSION = "31.2"
+VERSION = "31.3"
 REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
-RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.2"
+RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.3"
 BAT_URL = f"{RAW}/ALIF.bat"
 SH_URL = f"{RAW}/ALIF.sh"
 LINUX_URL = f"{RAW}/platform/linux/alif.py"
@@ -58,6 +60,75 @@ def download(url: str, destination: Path) -> bool:
 
 def command_available(command: str) -> bool:
     return shutil.which(command) is not None
+
+
+def quickjs_executable_works(executable: str | Path) -> bool:
+    try:
+        return subprocess.run(
+            [str(executable), "-e", "1+1"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def install_windows_quickjs() -> bool:
+    if command_available("qjs"):
+        executable = shutil.which("qjs")
+        if executable and quickjs_executable_works(executable):
+            return True
+
+    architecture = platform.machine().lower()
+    asset_name = "qjs-windows-x86.exe" if architecture in ("x86", "i386", "i686") else "qjs-windows-x86_64.exe"
+    api_url = "https://api.github.com/repos/quickjs-ng/quickjs/releases/latest"
+    request = urllib.request.Request(
+        api_url,
+        headers={"Accept": "application/vnd.github+json", "User-Agent": f"ALIF-Installer/{VERSION}"},
+    )
+    destination_dir = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "ALIF_Engine" / "bin"
+    executable_path = destination_dir / "qjs.exe"
+    temporary_path = destination_dir / "qjs.download.exe"
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            release = json.loads(response.read().decode("utf-8"))
+        asset = next((item for item in release.get("assets", []) if item.get("name") == asset_name), None)
+        if asset is None:
+            print(f"[!] Official QuickJS-NG release has no Windows asset for {architecture}.")
+            return False
+        expected = str(asset.get("digest", ""))
+        asset_url = str(asset.get("browser_download_url", ""))
+        if not expected.startswith("sha256:") or not asset_url.startswith(
+            "https://github.com/quickjs-ng/quickjs/releases/download/"
+        ):
+            print("[!] QuickJS-NG release metadata is missing a trusted SHA-256 asset digest.")
+            return False
+
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(asset_url, timeout=30) as response:
+            payload = response.read()
+        if hashlib.sha256(payload).hexdigest() != expected.removeprefix("sha256:").lower():
+            print("[!] QuickJS-NG download failed SHA-256 verification.")
+            return False
+        temporary_path.write_bytes(payload)
+        if not quickjs_executable_works(temporary_path):
+            temporary_path.unlink(missing_ok=True)
+            print("[!] Verified QuickJS-NG binary failed its startup check.")
+            return False
+        temporary_path.replace(executable_path)
+        os.environ["PATH"] = str(destination_dir) + os.pathsep + os.environ.get("PATH", "")
+        print(f"[+] QuickJS-NG installed and verified at {executable_path}")
+        return True
+    except (OSError, urllib.error.URLError, json.JSONDecodeError, StopIteration) as exc:
+        temporary_path.unlink(missing_ok=True)
+        print(f"[!] QuickJS-NG installation failed: {exc}")
+        return False
+
+
+def quickjs_available() -> bool:
+    executable = shutil.which("qjs")
+    return bool(executable and quickjs_executable_works(executable))
 
 
 def detect_platform() -> str:
@@ -102,7 +173,11 @@ def install_windows() -> int:
             print(f"[!] Failed to install {package}; setup was not completed.")
             return 1
 
-    bat = Path.cwd() / "ALIF_CYBER.bat"
+    if not install_windows_quickjs():
+        print("[!] QuickJS is a required runtime; Windows setup cannot continue without it.")
+        return 1
+
+    bat = Path(os.environ.get("USERPROFILE", Path.home())) / "ALIF_CYBER.bat"
     if not download(BAT_URL, bat):
         return 1
 
@@ -154,12 +229,14 @@ def install_termux() -> int:
     if not run(["pkg", "update", "-y"]):
         print("[!] Termux package index update failed.")
         return 1
-    if not run(["pkg", "install", "-y", "yt-dlp", "aria2", "ffmpeg", "python"]):
+    if not run(["pkg", "install", "-y", "yt-dlp", "aria2", "ffmpeg", "python", "quickjs-ng"]):
         print("[!] Required Termux packages could not be installed.")
         return 1
-    for optional_package in ("quickjs-ng", "termux-api"):
-        if not run(["pkg", "install", "-y", optional_package]):
-            print(f"[!] Optional package {optional_package} was not installed.")
+    if not command_available("qjs") or not run(["qjs", "-e", "1+1"]):
+        print("[!] Required QuickJS runtime (qjs) is missing or failed its startup check.")
+        return 1
+    if not run(["pkg", "install", "-y", "termux-api"]):
+        print("[!] Optional package termux-api was not installed.")
 
     home = Path.home()
     script = home / "alif.sh"
@@ -208,8 +285,9 @@ def install_linux(platform_name: str) -> int:
             ("yt-dlp", "yt-dlp"),
             ("aria2", "aria2c"),
             ("ffmpeg", "ffmpeg"),
+            ("quickjs", "qjs"),
         )
-        if not command_available(command)
+        if not (quickjs_available() if command == "qjs" else command_available(command))
     ]
 
     if missing:
@@ -227,7 +305,7 @@ def install_linux(platform_name: str) -> int:
         if not run([*privilege, "apt-get", "install", "-y", *missing]):
             print("[!] apt package installation failed.")
             return 1
-        if any(not command_available(command) for command in ("yt-dlp", "aria2c", "ffmpeg")):
+        if any(not command_available(command) for command in ("yt-dlp", "aria2c", "ffmpeg")) or not quickjs_available():
             print("[!] One or more required download tools are still unavailable after apt install.")
             return 1
 

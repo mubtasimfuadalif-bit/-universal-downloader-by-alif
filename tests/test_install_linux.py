@@ -18,17 +18,60 @@ import uninstall_linux
 
 class LinuxInstallerTest(unittest.TestCase):
     def test_detects_aria2c_by_its_executable_name(self) -> None:
-        available = {"yt-dlp", "aria2c", "ffmpeg"}
+        available = {"yt-dlp", "aria2c", "ffmpeg", "qjs"}
         with (
             patch.object(install_linux, "command_exists", side_effect=lambda command: command in available),
+            patch.object(install_linux, "quickjs_works", return_value=True),
             patch.object(install_linux, "run") as run,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertTrue(install_linux.install_dependencies())
         run.assert_not_called()
 
+    def test_quickjs_is_a_required_linux_dependency(self) -> None:
+        available = {"yt-dlp", "aria2c", "ffmpeg"}
+        commands: list[list[str]] = []
+
+        def command_exists(command: str) -> bool:
+            return command in available or command in {"apt-get", "sudo"}
+
+        def run(command: list[str], check: bool = True) -> CompletedProcess:
+            commands.append(command)
+            available.add("qjs")
+            return CompletedProcess(command, 0)
+
+        with (
+            patch.object(install_linux, "command_exists", side_effect=command_exists),
+            patch.object(install_linux, "quickjs_works", side_effect=[False, True]),
+            patch.object(install_linux, "run", side_effect=run),
+            patch.object(install_linux.os, "geteuid", return_value=1000),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertTrue(install_linux.install_dependencies())
+
+        self.assertIn("quickjs", commands[-1])
+
+    def test_installs_quickjs_when_existing_binary_fails_its_self_test(self) -> None:
+        available = {"yt-dlp", "aria2c", "ffmpeg", "qjs"}
+        commands: list[list[str]] = []
+
+        def run(command: list[str], check: bool = True) -> CompletedProcess:
+            commands.append(command)
+            return CompletedProcess(command, 0)
+
+        with (
+            patch.object(install_linux, "command_exists", side_effect=lambda command: command in available or command in {"apt-get", "sudo"}),
+            patch.object(install_linux, "quickjs_works", side_effect=[False, True]),
+            patch.object(install_linux, "run", side_effect=run),
+            patch.object(install_linux.os, "geteuid", return_value=1000),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertTrue(install_linux.install_dependencies())
+
+        self.assertIn("quickjs", commands[-1])
+
     def test_installs_missing_core_tools_without_extra_confirmation(self) -> None:
-        installed = {"yt-dlp": False, "aria2c": False, "ffmpeg": False}
+        installed = {"yt-dlp": False, "aria2c": False, "ffmpeg": False, "qjs": False}
         commands: list[list[str]] = []
 
         def command_exists(command: str) -> bool:
@@ -39,11 +82,12 @@ class LinuxInstallerTest(unittest.TestCase):
         def run(command: list[str], check: bool = True) -> CompletedProcess:
             commands.append(command)
             if "install" in command:
-                installed.update({"yt-dlp": True, "aria2c": True, "ffmpeg": True})
+                installed.update({"yt-dlp": True, "aria2c": True, "ffmpeg": True, "qjs": True})
             return CompletedProcess(command, 0)
 
         with (
             patch.object(install_linux, "command_exists", side_effect=command_exists),
+            patch.object(install_linux, "quickjs_works", side_effect=[False, True]),
             patch.object(install_linux, "run", side_effect=run),
             patch.object(install_linux.os, "geteuid", return_value=1000),
             patch("builtins.input", side_effect=AssertionError("installer must not request extra confirmation")),
@@ -52,7 +96,7 @@ class LinuxInstallerTest(unittest.TestCase):
             self.assertTrue(install_linux.install_dependencies())
 
         self.assertIn(["sudo", "apt-get", "update"], commands)
-        self.assertIn(["sudo", "apt-get", "install", "-y", "yt-dlp", "aria2", "ffmpeg"], commands)
+        self.assertIn(["sudo", "apt-get", "install", "-y", "yt-dlp", "aria2", "ffmpeg", "quickjs"], commands)
 
 
 class LinuxUninstallerTest(unittest.TestCase):

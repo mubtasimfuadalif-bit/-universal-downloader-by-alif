@@ -20,7 +20,7 @@ cW="\033[97m"
 cD="\033[90m"
 P_ARR="${cG}[>]${c0}"
 
-APP_VER="31.2"
+APP_VER="31.3"
 CFG_DIR="$HOME/.alif_engine"
 CFG_FILE="$CFG_DIR/config.conf"
 LOG_FILE="$CFG_DIR/history.log"
@@ -113,9 +113,22 @@ probe_deps() {
     if [ "$YTDLP_OK" -eq 0 ] || [ "$ARIA_OK" -eq 0 ] || [ "$FFMPEG_OK" -eq 0 ] || [ "$QJS_OK" -eq 0 ]; then
         clear
         echo -e "${cY}Missing dependencies! Installing core engines...${c0}"
-        pkg update -y
-        pkg install yt-dlp aria2 ffmpeg python quickjs-ng termux-api -y
+        if ! pkg update -y; then
+            echo -e "${cR}[!] Termux package index update failed.${c0}"
+            exit 1
+        fi
+        if ! pkg install yt-dlp aria2 ffmpeg python quickjs-ng -y; then
+            echo -e "${cR}[!] Required packages, including QuickJS-NG, could not be installed.${c0}"
+            exit 1
+        fi
         probe_deps_once
+        if [ "$QJS_OK" -ne 1 ]; then
+            echo -e "${cR}[!] Required QuickJS runtime (qjs) is missing or failed its startup check.${c0}"
+            exit 1
+        fi
+        if ! command -v termux-notification >/dev/null 2>&1; then
+            pkg install termux-api -y || echo -e "${cY}[!] Optional notifications unavailable (termux-api install failed).${c0}"
+        fi
     fi
 }
 
@@ -123,7 +136,7 @@ build_status() {
     if [ "$YTDLP_OK" -eq 1 ]; then S_Y="${cG}yt-dlp $YTDLP_VER${c0}"; else S_Y="${cR}yt-dlp MISSING${c0}"; fi
     if [ "$ARIA_OK" -eq 1 ]; then S_A="${cG}aria2 $ARIA_VER${c0}"; else S_A="${cR}aria2 MISSING${c0}"; fi
     if [ "$FFMPEG_OK" -eq 1 ]; then S_F="${cG}ffmpeg OK${c0}"; else S_F="${cR}ffmpeg MISSING${c0}"; fi
-    if [ "$QJS_OK" -eq 1 ]; then S_D="${cG}QuickJS OK${c0}"; else S_D="${cY}QuickJS missing${c0}"; fi
+    if [ "$QJS_OK" -eq 1 ]; then S_D="${cG}QuickJS OK${c0}"; else S_D="${cR}QuickJS REQUIRED / MISSING${c0}"; fi
 }
 
 save_config() {
@@ -725,7 +738,7 @@ show_readme() {
     clear
     show_logo
     cat << 'EOF' > "$README_FILE"
-    ALIF CYBER ENGINE V31.2 - USER MANUAL
+    ALIF CYBER ENGINE V31.3 - USER MANUAL
     =======================================================
     1. MEDIA DOWNLOAD [1] : YouTube, FB, IG, TikTok, X (Anti-Block ready).
     2. PLAYLIST [2]       : Download full playlist.
