@@ -9,36 +9,33 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import urllib.error
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import urlsplit
 
 app_root = Path(__file__).resolve().parent
 sys.path.insert(0, str(app_root))
 sys.path.insert(0, str(app_root.parents[1] if app_root.name == "linux" else app_root))
-from core.configuration import Config as SharedConfig
+from core.configuration import Config as SharedConfig, ConfigError
 from core.history import TaskStore
 from core.runtime import RuntimeProbe
-from core.utilities import safe_output_path, safe_filename, validate_url
+from core.utilities import redact_url, safe_output_path, safe_filename, validate_url
 from core.diagnostics import diagnostic_report
-from core.update import check_github_release, version_tuple
+from core.update import check_github_release
+from core.recovery import classify_failure, recovery_steps
+from ui import TerminalUI
 
 
-VERSION = "31.0"
+VERSION = "31.1"
 OFFICIAL_REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
-RAW_VERSION_URL = (
-    "https://raw.githubusercontent.com/"
-    f"{OFFICIAL_REPO}/main/version.txt"
-)
+UI = TerminalUI()
 
 
 def xdg_config_home() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-
-
-def xdg_data_home() -> Path:
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
 
 
 class Config(SharedConfig):
@@ -49,39 +46,29 @@ class Config(SharedConfig):
 class Engine:
     def __init__(self, config: Config) -> None:
         self.config = config
+        self._dependency_cache = None
         self.history = xdg_config_home() / "alif" / "history.log"
         self.history.parent.mkdir(parents=True, exist_ok=True)
         self.tasks = TaskStore(xdg_config_home() / "alif" / "tasks.json")
 
-    @staticmethod
-    def command_version(command: str) -> str:
-        if not shutil.which(command):
-            return "missing"
-        try:
-            result = subprocess.run(
-                [command, "--version"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            output = (result.stdout or result.stderr).strip()
-            return output.splitlines()[0] if output else "ready"
-        except (OSError, subprocess.TimeoutExpired):
-            return "ready"
-
-    def dependencies(self) -> dict[str, tuple[bool, str]]:
+    def dependencies(self, refresh: bool = False) -> dict[str, tuple[bool, str]]:
+        if self._dependency_cache is not None and not refresh:
+            return self._dependency_cache
         statuses = RuntimeProbe().dependencies()
-        return {
+        self._dependency_cache = {
             name: (status.installed, status.version)
             for name, status in statuses.items()
         }
+        return self._dependency_cache
 
     def log(self, kind: str, status: str, url: str) -> None:
         from datetime import datetime
 
         with self.history.open("a", encoding="utf-8") as handle:
-            handle.write(f"{datetime.now().isoformat(timespec='seconds')} [{status}] [{kind}] {url}\n")
+            handle.write(
+                f"{datetime.now().isoformat(timespec='seconds')} "
+                f"[{status}] [{kind}] {redact_url(url)}\n"
+            )
 
     def open_folder(self, path: Path) -> None:
         for command in ("xdg-open", "termux-open"):
@@ -112,9 +99,11 @@ class Engine:
         args = [
             "--no-mtime",
             "--retries",
-            "10",
+            "3",
             "--fragment-retries",
-            "10",
+            "3",
+            "--socket-timeout",
+            "30",
             "--concurrent-fragments",
             str(self.config.data["fragments"]),
             "--buffer-size",
@@ -135,6 +124,51 @@ class Engine:
         if self.config.data["sleep"]:
             args += ["--sleep-requests", str(self.config.data["sleep"])]
         return args
+
+    @staticmethod
+    def run_backend(command: list[str]) -> tuple[int, str]:
+        output: list[str] = []
+        try:
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+            )
+            assert process.stdout is not None
+            for line in process.stdout:
+                print(line, end="")
+                output.append(line)
+                if len(output) > 160:
+                    del output[:40]
+            return process.wait(), "".join(output)
+        except KeyboardInterrupt:
+            if "process" in locals() and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            return 130, "".join(output)
+        except OSError as exc:
+            return 127, str(exc)
+
+    @staticmethod
+    def is_youtube(url: str) -> bool:
+        host = urlsplit(url).hostname or ""
+        host = host.lower()
+        return host == "youtu.be" or host.endswith((".youtube.com", ".youtube-nocookie.com"))
+
+    def run_media_pass(self, command: list[str]) -> tuple[int, str]:
+        return self.run_backend(command)
+
+    def explain_failure(self, failure) -> None:
+        UI.message(f"[X] {failure.summary}", "error")
+        UI.message(f"    {failure.guidance}", "warning")
 
     def media(
         self,
@@ -185,42 +219,119 @@ class Engine:
         elif self.config.data["compat"] and shutil.which("ffmpeg"):
             base += ["--merge-output-format", "mp4"]
 
-        passes: list[tuple[str, list[str]]] = [
-            ("Standard engine", []),
-            ("YouTube TV + mweb clients", ["--extractor-args", "youtube:player_client=tv,mweb"]),
-            ("YouTube Android VR client", ["--extractor-args", "youtube:player_client=android_vr"]),
-        ]
-        if shutil.which("qjs"):
-            passes.append(
-                (
-                    "QuickJS JavaScript challenge solver",
-                    [
-                        "--no-js-runtimes",
-                        "--js-runtimes",
-                        "quickjs",
-                        "--remote-components",
-                        "ejs:github",
-                    ],
-                )
-            )
+        print(f"\n[*] Download target: {target}")
+        print("[*] Initial attempt: yt-dlp default extractor and selected format.")
+        last_rc, output = self.run_media_pass(base + [url])
+        if last_rc == 130:
+            UI.message("\n[!] Download interrupted; partial files are left for backend resume.", "warning")
+            self.log(f"media/{mode}", "INTERRUPTED", url)
+            self.tasks.update(task["id"], status="interrupted", exit_code=130)
+            return 130
 
-        last_rc = 1
-        for number, (name, extra) in enumerate(passes, start=1):
-            print(f"\n[*] PASS {number}: {name}")
-            command = base + extra + [url]
-            try:
-                last_rc = subprocess.run(command).returncode
-            except KeyboardInterrupt:
-                print("\n[ALIF] Download interrupted.")
-                self.log(f"media/{mode}", "INTERRUPTED", url)
-                self.tasks.update(task["id"], status="interrupted", exit_code=130)
-                return 130
-            if last_rc == 0:
+        youtube = self.is_youtube(url)
+        qjs_available = shutil.which("qjs") is not None
+        transient_retries = 0
+        quickjs_attempted = False
+        client_attempts = 0
+        browser_cookie_attempted = False
+        while last_rc != 0:
+            failure = classify_failure(output, last_rc)
+            steps = recovery_steps(
+                failure,
+                is_youtube=youtube,
+                quickjs_available=qjs_available,
+                retry_count=transient_retries,
+                quickjs_attempted=quickjs_attempted,
+                client_attempt=client_attempts,
+            )
+            if not steps:
                 break
 
+            next_action = steps[0]
+            if next_action.action == "retry":
+                transient_retries += 1
+                UI.message(
+                    f"\n[!] Temporary failure; retry {transient_retries}/2 in {next_action.delay}s.",
+                    "warning",
+                )
+                try:
+                    time.sleep(next_action.delay)
+                except KeyboardInterrupt:
+                    UI.message("\n[!] Download interrupted; no further retry will be attempted.", "warning")
+                    self.log(f"media/{mode}", "INTERRUPTED", url)
+                    self.tasks.update(task["id"], status="interrupted", exit_code=130)
+                    return 130
+                command = base + ["--retries", "2", "--fragment-retries", "2", url]
+                last_rc, output = self.run_media_pass(command)
+                if last_rc == 130:
+                    UI.message("\n[!] Download interrupted; partial files are left for backend resume.", "warning")
+                    self.log(f"media/{mode}", "INTERRUPTED", url)
+                    self.tasks.update(task["id"], status="interrupted", exit_code=130)
+                    return 130
+                continue
+
+            if next_action.action == "quickjs":
+                quickjs_attempted = True
+                UI.message("\n[*] JavaScript challenge reported; trying yt-dlp with detected QuickJS.", "info")
+                js_args = [
+                    "--no-js-runtimes",
+                    "--js-runtimes",
+                    "quickjs",
+                    "--remote-components",
+                    "ejs:github",
+                ]
+                last_rc, output = self.run_media_pass(base + js_args + [url])
+                continue
+
+            if next_action.action == "client":
+                client_attempts += 1
+                client_args = [
+                    "--extractor-args",
+                    f"youtube:player_client={next_action.client}",
+                ]
+                UI.message(
+                    f"\n[*] Extractor compatibility error; trying supported YouTube client {next_action.client}.",
+                    "info",
+                )
+                last_rc, output = self.run_media_pass(base + client_args + [url])
+                continue
+
+            if next_action.action == "ask_cookies":
+                if browser_cookie_attempted:
+                    self.explain_failure(failure)
+                    break
+                browser_cookie_attempted = True
+                UI.message(
+                    "\n[!] This media may require an authorized signed-in session. "
+                    "Only continue for an account and content you are authorized to access.",
+                    "warning",
+                )
+                browser = str(self.config.data["cookies_browser"])
+                try:
+                    consent = ask(
+                        f"Read your {browser} cookies for this one download? "
+                        "The browser will not be closed. [y/N]: "
+                    ).lower()
+                except KeyboardInterrupt:
+                    UI.message("\n[!] Download cancelled before reading browser cookies.", "warning")
+                    self.log(f"media/{mode}", "INTERRUPTED", url)
+                    self.tasks.update(task["id"], status="interrupted", exit_code=130)
+                    return 130
+                if consent not in ("y", "yes"):
+                    break
+                command = base + [
+                    "--cookies-from-browser",
+                    browser,
+                    "--impersonate",
+                    str(self.config.data["impersonate"]),
+                    url,
+                ]
+                last_rc, output = self.run_media_pass(command)
+                continue
+
         if last_rc != 0:
-            print("\n[ALIF] Automatic client passes failed.")
-            print("Check cookies/proxy in settings or run: alif --diagnose")
+            failure = classify_failure(output, last_rc)
+            self.explain_failure(failure)
         else:
             print(f"\n[ALIF] Download completed successfully.\nSaved in: {target}")
             self.log(f"media/{mode}", "OK", url)
@@ -279,7 +390,7 @@ class Engine:
             print("[ALIF] ERROR: neither aria2c nor curl is available.")
             self.tasks.update(task["id"], status="failed", exit_code=127)
             return 127
-        output = safe_filename(filename or Path(urllib.request.urlparse(url).path).name)
+        output = safe_filename(filename or Path(urlsplit(url).path).name)
         output_path = safe_output_path(target, output)
         rc = subprocess.run([curl, "-L", "-C", "-", "--retry", "5", "-o", str(output_path), url]).returncode
         status = "OK" if rc == 0 else "FAIL"
@@ -371,10 +482,32 @@ class Engine:
 
 
 def ask(prompt: str) -> str:
-    try:
-        return input(prompt).strip()
-    except EOFError:
-        return ""
+    return input(prompt).strip()
+
+
+def ask_url(prompt: str = "Target URL: ") -> str:
+    value = ask(prompt)
+    if value.lower() == "v":
+        for command in (["wl-paste", "--no-newline"], ["xclip", "-selection", "clipboard", "-o"]):
+            executable = shutil.which(command[0])
+            if executable:
+                try:
+                    value = subprocess.run(
+                        [executable, *command[1:]],
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                        check=True,
+                    ).stdout.strip()
+                    break
+                except (OSError, subprocess.SubprocessError):
+                    continue
+        if not value:
+            UI.message("[!] Clipboard unavailable; install wl-clipboard or xclip.", "warning")
+            return ""
+    if value.startswith("?") and len(value) > 1:
+        value = f"ytsearch1:{value[1:]}"
+    return value
 
 
 def quality_menu(
@@ -383,10 +516,16 @@ def quality_menu(
     playlist: bool = False,
     clip_args: Iterable[str] = (),
 ) -> int:
-    print("\n  [1] Best  [2] 4K  [3] 2K  [4] 1080p  [5] 720p")
-    print("  [6] 480p  [7] 360p  [8] 144p")
-    print("  [9] MP3 320kbps  [A] M4A  [O] Opus")
-    print("  [L] List formats  [C] Custom  [B] Back")
+    UI.clear()
+    UI.title("SELECT FORMAT AND QUALITY")
+    UI.panel(
+        "VIDEO",
+        ("[1] Best available", "[2] 4K UHD (2160p)", "[3] 2K QHD (1440p)",
+         "[4] 1080p Full HD", "[5] 720p HD", "[6] 480p SD", "[7] 360p", "[8] 144p"),
+        "AUDIO / OPTIONS",
+        ("[9] MP3 320 kbps", "[A] M4A / AAC", "[O] Opus",
+         "[L] List source formats", "[C] Custom yt-dlp format", "[B] Back"),
+    )
     choice = ask("\nQuality choice: ").lower()
     presets = {
         "1": ("bv*+ba/b", "video"),
@@ -423,11 +562,78 @@ def quality_menu(
 
 
 def check_dependencies(engine: Engine) -> None:
-    print(f"\nALIF CYBER ENGINE v{VERSION}")
-    print("Dependency status:")
-    for name, (installed, version) in engine.dependencies().items():
-        status = "OK" if installed else "MISSING"
-        print(f"  {name:<8} [{status}] {version if installed else ''}")
+    UI.clear()
+    UI.title("SYSTEM CHECK / DIAGNOSTICS")
+    values = engine.dependencies(refresh=True)
+    UI.status_line(values)
+    for name, (installed, version) in values.items():
+        if not installed:
+            UI.message(f"[!] {name} is missing; install it from your distribution package manager.", "warning")
+
+
+def show_boot(engine: Engine) -> None:
+    UI.clear()
+    UI.title("SYSTEM CHECK")
+    UI.status_line(engine.dependencies(refresh=True))
+    print()
+    UI.message("  WELCOME TO ALIF CYBER ENGINE V31.1", "success")
+    print(f"  Download vault: {engine.config.data['main_dir']}")
+    print(f"  Configuration : {engine.config.path}")
+    if not shutil.which("yt-dlp"):
+        UI.message("  yt-dlp is required for media downloads. Use Diagnose / Repair to install it.", "warning")
+
+
+def diagnose(engine: Engine) -> None:
+    check_dependencies(engine)
+    print("\n  [U] Upgrade yt-dlp from apt")
+    print("  [W] Install missing core tools")
+    print("  [N] Test HTTPS connection")
+    print("  [F] Open ALIF config directory")
+    print("  [H] Clear history")
+    print("  [X] Return")
+    choice = ask("Repair action: ").lower()
+    if choice in ("u", "w"):
+        if not shutil.which("apt-get") or not shutil.which("sudo"):
+            UI.message("[X] apt-get and sudo are required for this repair action.", "error")
+            return
+        packages = ["yt-dlp"] if choice == "u" else [
+            package
+            for package, command in (("yt-dlp", "yt-dlp"), ("aria2", "aria2c"), ("ffmpeg", "ffmpeg"))
+            if not shutil.which(command)
+        ]
+        if not packages:
+            UI.message("[OK] All core tools are installed.", "success")
+            return
+        if ask(f"Use sudo apt to install/upgrade {', '.join(packages)}? [y/N]: ").lower() not in ("y", "yes"):
+            UI.message("[!] Repair cancelled.", "warning")
+            return
+        if subprocess.run(["sudo", "apt-get", "update"]).returncode != 0:
+            UI.message("[X] apt package index update failed.", "error")
+            return
+        if subprocess.run(["sudo", "apt-get", "install", "-y", *packages]).returncode != 0:
+            UI.message("[X] Package installation failed.", "error")
+            return
+        UI.message("[OK] Package repair completed.", "success")
+    elif choice == "n":
+        try:
+            request = urllib.request.Request(
+                "https://www.youtube.com/generate_204",
+                headers={"User-Agent": "ALIF-Diagnostics/31.1"},
+            )
+            with urllib.request.urlopen(request, timeout=8) as response:
+                UI.message(f"[OK] HTTPS reachable; response status {response.status}.", "success")
+        except (OSError, urllib.error.URLError) as exc:
+            UI.message(f"[X] HTTPS check failed: {exc}", "error")
+    elif choice == "f":
+        opener = shutil.which("xdg-open")
+        if opener:
+            subprocess.Popen([opener, str(engine.history.parent)], start_new_session=True)
+        else:
+            UI.message(f"Config directory: {engine.history.parent}", "info")
+    elif choice == "h":
+        if ask("Clear ALIF history only? Download files and queue are untouched. [y/N]: ").lower() in ("y", "yes"):
+            engine.history.write_text("", encoding="utf-8")
+            UI.message("[OK] History cleared.", "success")
 
 
 def check_update() -> int:
@@ -445,17 +651,35 @@ def check_update() -> int:
 
 
 def settings(config: Config) -> None:
-    print("\n[ALIF] Settings")
-    print(f"  1 Save directory: {config.data['main_dir']}")
-    print(f"  2 aria2 threads: {config.data['threads']}")
-    print(f"  3 aria2 splits: {config.data['splits']}")
-    print(f"  4 fragments: {config.data['fragments']}")
-    print(f"  5 proxy: {config.data['proxy'] or 'none'}")
-    print(f"  6 cookies file: {config.data['cookies'] or 'none'}")
-    print(f"  7 browser impersonation: {config.data['impersonate']}")
-    print(f"  8 rate limit: {config.data['rate'] or 'none'}")
-    print("  X Back")
+    UI.clear()
+    UI.title("ADVANCED SETTINGS")
+    values = [
+        f"[1] Save directory ........... {config.data['main_dir']}",
+        f"[2] aria2 threads ............ {config.data['threads']}",
+        f"[3] aria2 splits ............. {config.data['splits']}",
+        f"[4] yt-dlp fragments ......... {config.data['fragments']}",
+        f"[5] Proxy .................... {config.data['proxy'] or 'none'}",
+        f"[6] Cookies.txt .............. {config.data['cookies'] or 'none'}",
+        f"[7] Browser cookies source ... {config.data['cookies_browser']}",
+        f"[8] Browser impersonation .... {config.data['impersonate']}",
+        f"[9] Rate limit ............... {config.data['rate'] or 'none'}",
+        f"[A] Force IPv4 ............... {'ON' if config.data['force_ipv4'] else 'OFF'}",
+        f"[B] Sleep between requests .. {config.data['sleep']} sec",
+        f"[C] MP4 compatibility ....... {'ON' if config.data['compat'] else 'OFF'}",
+        f"[D] Embed subtitles ......... {'ON' if config.data['subs'] else 'OFF'}",
+        f"[E] Embed metadata .......... {'ON' if config.data['metadata'] else 'OFF'}",
+        f"[F] Embed thumbnail ......... {'ON' if config.data['thumbnail'] else 'OFF'}",
+        f"[G] Embed chapters .......... {'ON' if config.data['chapters'] else 'OFF'}",
+        f"[H] SponsorBlock ............ {'ON' if config.data['sponsorblock'] else 'OFF'}",
+        f"[I] Download archive ........ {'ON' if config.data['archive'] else 'OFF'}",
+        f"[J] Open folder after done .. {'ON' if config.data['auto_open'] else 'OFF'}",
+        f"[K] UI language ............. {config.data['language']}",
+    ]
+    for value in values:
+        print("  " + value)
+    print("\n  [R] Reset defaults    [X] Return")
     choice = ask("Select setting: ").lower()
+    previous = dict(config.data)
     fields = {
         "1": ("main_dir", "New directory"),
         "2": ("threads", "aria2 threads"),
@@ -463,9 +687,10 @@ def settings(config: Config) -> None:
         "4": ("fragments", "fragment count"),
         "5": ("proxy", "Proxy URL"),
         "6": ("cookies", "Cookies.txt path"),
-        "7": ("impersonate", "Impersonate target"),
-        "8": ("rate", "Rate limit"),
+        "7": ("cookies_browser", "Browser (chrome/chromium/firefox/edge/brave/opera/vivaldi)"),
+        "8": ("impersonate", "Impersonate target"),
     }
+    fields["9"] = ("rate", "Rate limit (e.g. 5M)")
     if choice in fields:
         key, prompt = fields[choice]
         value = ask(f"{prompt}: ")
@@ -475,43 +700,104 @@ def settings(config: Config) -> None:
             except ValueError:
                 print("[ALIF] Invalid number.")
                 return
+        if choice == "7":
+            value = value.lower()
         if key in ("main_dir", "cookies") and value:
             value = str(Path(value).expanduser())
         config.data[key] = value
-        config.save()
-        print("[ALIF] Setting saved.")
+    toggles = {
+        "a": "force_ipv4", "c": "compat", "d": "subs", "e": "metadata",
+        "f": "thumbnail", "g": "chapters", "h": "sponsorblock",
+        "i": "archive", "j": "auto_open",
+    }
+    if choice in toggles:
+        key = toggles[choice]
+        config.data[key] = not config.data[key]
+    if choice == "b":
+        try:
+            config.data["sleep"] = int(ask("Sleep seconds [0-60]: "))
+        except ValueError:
+            print("[ALIF] Invalid number.")
+            return
+    if choice == "k":
+        config.data["language"] = "BN" if config.data["language"] == "EN" else "EN"
+    if choice == "r":
+        from core.configuration import DEFAULTS
+        from copy import deepcopy
+
+        config.data = deepcopy(DEFAULTS)
+        config.data["main_dir"] = str(Path.home() / "Downloads" / "ALIF")
+    if choice not in ("x", ""):
+        try:
+            config.save()
+            UI.message("[OK] Setting saved.", "success")
+        except (ConfigError, OSError) as exc:
+            config.data = previous
+            UI.message(f"[X] Invalid setting: {exc}", "error")
 
 
 def main_menu(engine: Engine) -> int:
     config = engine.config
     while True:
-        print("\n==============================================================")
-        print("             ALIF CYBER ENGINE  //  V31.0")
-        print("==============================================================")
-        print("  [1] Media Download")
-        print("  [2] Playlist / Channel Download")
-        print("  [3] Direct File")
-        print("  [4] Batch Download")
-        print("  [5] Inspect Available Formats")
-        print("  [K] Clip Download")
-        print("  [6] Change Save Directory")
-        print("  [7] Diagnose / Repair")
-        print("  [8] View Download History")
-        print("  [9] Open Download Directory")
-        print("  [T] Torrent / Magnet")
-        print("  [E] Extras")
-        print("  [S] Settings  [U] Update  [C] Contact  [0] Exit")
-        print("  [Q] Queue  [D] Diagnostics")
+        UI.clear()
+        UI.title(
+            "BANGLISH COMMAND DASHBOARD"
+            if config.data["language"] == "BN"
+            else "UNIVERSAL COMMAND DASHBOARD"
+        )
+        UI.status_line(engine.dependencies())
+        left_menu = [
+            "[1] Media Download (Video/Audio)",
+            "[2] Playlist / Channel Download",
+            "[3] Direct File (ISO/ZIP/Any)",
+            "[4] Batch Download (URL List)",
+            "[5] Inspect Available Formats",
+            "[K] Clip Download (Time Range)",
+            "[T] Torrent / Magnet Downloader",
+            "[E] Extras (Subs/Thumb/Info/Live)",
+        ]
+        right_menu = [
+            "[6] Change Vault Location",
+            "[7] Diagnose / Repair Engine",
+            "[8] View Download History",
+            "[9] Open Download Vault",
+            "[Q] Download Queue",
+            "[D] System Diagnostics",
+            "[S] Settings  [U] Update",
+            "[L] Language  [C] Contact  [0] Exit",
+        ]
+        if config.data["language"] == "BN":
+            left_menu = [
+                "[1] Video/Audio Download",
+                "[2] Playlist / Channel Download",
+                "[3] Direct File Download",
+                "[4] Batch Download",
+                "[5] Format O Quality Dekhun",
+                "[K] Clip Download (Somoy range)",
+                "[T] Torrent / Magnet",
+                "[E] Extras",
+            ]
+            right_menu = [
+                "[6] Download Folder Change",
+                "[7] System Diagnostic",
+                "[8] History Dekhun",
+                "[9] Folder Khulun",
+                "[Q] Download Queue",
+                "[D] System Diagnostics",
+                "[S] Settings  [U] Update",
+                "[L] Language  [C] Developer  [0] Exit",
+            ]
+        UI.panel("DOWNLOAD CENTER", left_menu, "SYSTEM / OPTIONS", right_menu)
         choice = ask("\n[ALIF] command: ").strip().upper()
 
         if choice == "0":
             return 0
         if choice in ("1", "2"):
-            url = ask("Target URL: ")
+            url = ask_url("Target URL (?words = search, V = clipboard): ")
             if url:
                 quality_menu(engine, url, playlist=(choice == "2"))
         elif choice == "3":
-            url = ask("Direct URL: ")
+            url = ask_url("Direct URL (V = clipboard): ")
             if url:
                 filename = ask("Custom filename (blank = auto): ")
                 engine.direct_file(url, filename)
@@ -521,11 +807,11 @@ def main_menu(engine: Engine) -> int:
             if mode in ("M", "F"):
                 engine.batch(path, mode == "M")
         elif choice == "5":
-            url = ask("Target URL: ")
+            url = ask_url("Target URL (?words = search, V = clipboard): ")
             if url:
                 subprocess.run(["yt-dlp", "--no-playlist", "--list-formats", url])
         elif choice == "K":
-            url = ask("Target URL: ")
+            url = ask_url("Target URL (?words = search, V = clipboard): ")
             start = ask("Start time: ")
             end = ask("End time: ")
             if url and start and end:
@@ -545,7 +831,7 @@ def main_menu(engine: Engine) -> int:
                 config.data["main_dir"] = str(Path(path).expanduser())
                 config.save()
         elif choice == "7":
-            check_dependencies(engine)
+            diagnose(engine)
         elif choice == "8":
             try:
                 print(engine.history.read_text(encoding="utf-8")[-20000:])
@@ -560,7 +846,7 @@ def main_menu(engine: Engine) -> int:
         elif choice == "E":
             print("  [1] Video info  [2] Subtitles  [3] Thumbnail  [4] Live stream")
             extra_choice = ask("Select: ")
-            url = ask("Target URL: ")
+            url = ask_url("Target URL (?words = search, V = clipboard): ")
             if url and extra_choice in ("1", "2", "3", "4"):
                 target = engine.config.dir("Videos")
                 if extra_choice == "1":
@@ -584,16 +870,20 @@ def main_menu(engine: Engine) -> int:
                 for task in tasks[-20:]:
                     print(f"{task['status']:<10} {task['kind']:<8} {task['source']} -> {task['destination']}")
         elif choice == "D":
+            UI.title("SYSTEM DIAGNOSTICS")
             print(json.dumps(diagnostic_report(VERSION), indent=2))
         elif choice == "C":
             print("Telegram: @Mubtasim_Fuad_Alif")
             print("Facebook: https://web.facebook.com/mubtasim.fuad.alif.2027")
+        elif choice == "L":
+            config.data["language"] = "BN" if config.data["language"] == "EN" else "EN"
+            config.save()
         else:
             print("[ALIF] Invalid command.")
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="ALIF CYBER ENGINE v31.0")
+    parser = argparse.ArgumentParser(description=f"ALIF CYBER ENGINE v{VERSION}")
     parser.add_argument("--download", metavar="URL", help="Download a media URL")
     parser.add_argument("--file", metavar="URL", help="Download a direct file URL")
     parser.add_argument("--torrent", metavar="SOURCE", help="Download a magnet link or torrent")
@@ -612,7 +902,13 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    config = Config()
+    try:
+        config = Config()
+    except (ConfigError, OSError) as exc:
+        UI.message(f"[ALIF] Configuration error: {exc}", "error")
+        return 2
+    for warning in config.warnings:
+        UI.message(f"[ALIF] Warning: {warning}", "warning")
     engine = Engine(config)
 
     if args.config:
@@ -656,6 +952,8 @@ def main() -> int:
         return engine.torrent(args.torrent)
     if args.batch:
         return engine.batch(args.batch, args.batch_mode == "media")
+    show_boot(engine)
+    ask("Press ENTER to open the dashboard...")
     return main_menu(engine)
 
 
@@ -665,3 +963,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\n[ALIF] Interrupted.")
         raise SystemExit(130)
+    except EOFError:
+        print("\n[ALIF] Input closed; exiting.")
+        raise SystemExit(0)

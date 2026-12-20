@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from .utilities import redact_url
 
 
 class TaskStore:
@@ -22,6 +23,8 @@ class TaskStore:
             return []
 
     def create(self, kind: str, source: str, destination: str) -> dict[str, Any]:
+        if source.startswith(("http://", "https://", "ftp://", "magnet:?")):
+            source = redact_url(source)
         tasks = self._read()
         task = {
             "id": uuid4().hex,

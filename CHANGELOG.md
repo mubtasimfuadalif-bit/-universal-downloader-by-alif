@@ -1,5 +1,18 @@
 # Changelog
 
+## v31.1
+
+- Rebuilt the Linux terminal dashboard to match the Windows cyber-engine layout and status boot.
+- Expanded Linux settings to cover network, media, archive, and behavior controls.
+- Added yt-dlp failure classification and bounded exponential retry for transient network failures.
+- Restricted YouTube client fallback to explicit extractor compatibility failures on YouTube URLs.
+- Restricted QuickJS fallback to reported JavaScript challenge failures.
+- Added explicit, one-download consent before reading the selected browser's own cookies; the browser is never force-closed.
+- Added clear stop guidance for CAPTCHA, access-denied, rate-limited, unavailable, and unsupported media.
+- Added diagnostic repair actions and safe URL/query redaction for history and task listings.
+- Added clipboard paste and `?search terms` input shortcuts.
+- Added focused recovery and terminal layout tests.
+
 ## v31.0
 
 - Added a shared Python core for configuration, runtime detection, URL/path validation, task history, update checks, and diagnostics.

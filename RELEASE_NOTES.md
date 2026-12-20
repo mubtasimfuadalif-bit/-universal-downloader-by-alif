@@ -1,4 +1,27 @@
-# Universal Downloader by Alif v31.0
+# Universal Downloader by Alif v31.1
+
+## Linux Mint dashboard and recovery redesign
+
+- Recreated the Windows-style cyber terminal dashboard, boot status, two-column menu, quality menu, and advanced settings for Linux.
+- Implemented explicit, bounded retry handling for transient network problems.
+- Runs YouTube client fallbacks only when yt-dlp reports a relevant client compatibility issue on a YouTube URL.
+- Uses QuickJS only when yt-dlp reports a JavaScript challenge and `qjs` is available.
+- Offers a one-download browser-cookie prompt for authenticated media you are authorized to access; it does not close the browser or store cookies in config.
+- Stops on CAPTCHA, access denial, rate limiting, unsupported URLs, and unavailable/private media, with clear next steps. It does not automate or bypass these restrictions.
+- Adds network/repair diagnostics, clipboard input, YouTube search shorthand, queue display, and sensitive query redaction in history.
+- Adds tests for recovery policy, menu layout, installer cleanup, IPv6 redaction, and retry independence.
+
+## Compatibility and limitations
+
+- Windows and Termux implementations remain intact; version markers are updated to 31.1.
+- 29 standard-library tests cover core configuration, queue, safety, recovery, installer cleanup, and dashboard handling.
+- Windows, Android/Termux, real downloads, and Cinnamon graphical launcher behavior require native/manual verification; they were not run in this environment.
+- No Deno dependency exists. QuickJS remains optional through yt-dlp's documented interface.
+
+## Release asset
+
+- ZIP: `dist/Universal-Downloader-by-Alif-v31.1.zip`
+- SHA-256 sidecar: `dist/Universal-Downloader-by-Alif-v31.1.zip.sha256`
 
 ## Added
 

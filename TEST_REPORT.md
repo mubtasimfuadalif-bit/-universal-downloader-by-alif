@@ -1,17 +1,18 @@
-# v31.0 Test Report
+# v31.1 Test Report
 
 ## Passed
 
-- 13 Python unit tests covering URL validation, safe filenames, config defaults and malformed fallback, task storage, platform detection, version comparison, and SHA-256 verification
+- 29 Python tests covering URL validation, safe filenames/redaction, config validation, task storage, platform detection, version comparison, SHA-256 verification, failure classification, bounded retry policy, access-denial stop behavior, browser-cookie consent flow, QuickJS/client gating, installer cleanup, dashboard rendering, and clean EOF handling
 - Python compilation for shared core, Linux application, installer, uninstaller, tests, and combined installer
 - Termux shell syntax after CRLF normalization
 - Linux CLI `--version`
 - Linux CLI `--diagnostics`
-- Linux dependency and platform detection
-- ZIP archive integrity check
-- Final v31 ZIP contains 27 entries and passed integrity verification
+- Linux platform/dependency reporting and noninteractive boot/dashboard/exit
+- User-level install/launch/uninstall smoke test with a home path containing spaces
+- Uninstaller preserves user configuration/downloads and removes current and legacy ALIF icons
+- Source ZIP integrity and required module inclusion; 32 files packaged
 - Secret-pattern source scan
-- Git diff formatting checks
+- Whitespace checks for LF-normalized source files; the Windows batch and Termux shell files retain their existing CRLF line endings
 
 ## Not Tested
 
@@ -31,9 +32,11 @@
 - Paths containing spaces
 - Real media/direct/torrent/batch downloads
 - Queue persistence across process restarts
-- Update checking against the published v31.0 release
+- Update checking against the published v31.1 release
 - Windows `.bat` installer and shortcut
 - Termux `pkg` installer and `alif` wrapper
+
+The release archive checksum is distributed in `dist/Universal-Downloader-by-Alif-v31.1.zip.sha256`.
 
 ## Status Vocabulary
 

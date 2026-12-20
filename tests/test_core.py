@@ -14,8 +14,9 @@ sys.path.insert(0, str(ROOT))
 from core.configuration import Config, ConfigError
 from core.history import TaskStore
 from core.platform import PlatformInfo
+from core.recovery import FailureKind, classify_failure, recovery_steps
 from core.update import verify_sha256, version_tuple
-from core.utilities import safe_filename, safe_output_path, validate_url
+from core.utilities import redact_url, safe_filename, safe_output_path, validate_url
 
 
 class UtilitiesTest(unittest.TestCase):
@@ -24,6 +25,9 @@ class UtilitiesTest(unittest.TestCase):
 
     def test_magnet_url(self) -> None:
         self.assertTrue(validate_url("magnet:?xt=urn:btih:abc").startswith("magnet:?"))
+
+    def test_youtube_search_is_supported(self) -> None:
+        self.assertEqual(validate_url("ytsearch1:lofi music"), "ytsearch1:lofi music")
 
     def test_rejects_shell_or_unknown_url(self) -> None:
         for value in ("", "youtube.com", "javascript:alert(1)", "data:text/plain,test"):
@@ -41,6 +45,19 @@ class UtilitiesTest(unittest.TestCase):
             directory = Path(tmp)
             candidate = safe_output_path(directory, "video.mp4")
             self.assertEqual(candidate.parent.resolve(), directory.resolve())
+
+    def test_redact_sensitive_url_parameters(self) -> None:
+        value = redact_url("https://user:pass@example.com/file?token=secret&part=2#fragment")
+        self.assertNotIn("user", value)
+        self.assertNotIn("pass", value)
+        self.assertNotIn("secret", value)
+        self.assertIn("part=2", value)
+        self.assertNotIn("fragment", value)
+
+    def test_redact_url_handles_invalid_port_and_ipv6(self) -> None:
+        self.assertEqual(redact_url("https://example.com:bad/path"), "<redacted-url>")
+        value = redact_url("https://[2001:db8::1]:8080/a?token=secret")
+        self.assertEqual(value, "https://[2001:db8::1]:8080/a?token=%5BREDACTED%5D")
 
 
 class ConfigTest(unittest.TestCase):
@@ -74,6 +91,7 @@ class ConfigTest(unittest.TestCase):
             config = Config(path)
             self.assertEqual(config.data["threads"], 16)
             self.assertTrue(path.with_suffix(".json.bak").is_file())
+            self.assertTrue(config.warnings)
 
 
 class TaskStoreTest(unittest.TestCase):
@@ -110,6 +128,72 @@ class UpdateTest(unittest.TestCase):
             digest = hashlib.sha256(b"ALIF").hexdigest()
             self.assertTrue(verify_sha256(path, digest))
             self.assertFalse(verify_sha256(path, "0" * 64))
+
+
+class RecoveryTest(unittest.TestCase):
+    def test_transient_retries_are_capped(self) -> None:
+        failure = classify_failure("HTTP Error 503: Service Unavailable", 1)
+        self.assertEqual(failure.kind, FailureKind.TRANSIENT)
+        self.assertEqual(recovery_steps(
+            failure, is_youtube=False, quickjs_available=False, retry_count=0,
+        )[0].delay, 2)
+        self.assertEqual(recovery_steps(
+            failure, is_youtube=False, quickjs_available=False, retry_count=1,
+        )[0].delay, 6)
+        self.assertEqual(recovery_steps(
+            failure, is_youtube=False, quickjs_available=False, retry_count=2,
+        ), ())
+
+    def test_access_denial_and_captcha_stop(self) -> None:
+        for output, expected in (
+            ("HTTP Error 403: Forbidden", FailureKind.ACCESS_DENIED),
+            ("Please complete the CAPTCHA", FailureKind.CAPTCHA_OR_BOT_CHECK),
+        ):
+            failure = classify_failure(output, 1)
+            self.assertEqual(failure.kind, expected)
+            self.assertEqual(recovery_steps(
+                failure, is_youtube=True, quickjs_available=True, retry_count=0,
+            ), ())
+
+    def test_client_fallback_is_youtube_only_and_bounded(self) -> None:
+        failure = classify_failure("Unsupported player client", 1)
+        first = recovery_steps(
+            failure, is_youtube=True, quickjs_available=False, retry_count=0,
+        )
+        second = recovery_steps(
+            failure, is_youtube=True, quickjs_available=False, retry_count=1,
+            client_attempt=1,
+        )
+        self.assertEqual(first[0].client, "tv,mweb")
+        self.assertEqual(second[0].client, "android_vr")
+        self.assertEqual(recovery_steps(
+            failure, is_youtube=True, quickjs_available=False, retry_count=2,
+            client_attempt=2,
+        ), ())
+        self.assertEqual(recovery_steps(
+            failure, is_youtube=False, quickjs_available=False, retry_count=0,
+        ), ())
+
+    def test_quickjs_only_for_reported_js_challenge(self) -> None:
+        failure = classify_failure("JavaScript challenge solver failed", 1)
+        self.assertEqual(failure.kind, FailureKind.JS_CHALLENGE)
+        self.assertEqual(recovery_steps(
+            failure, is_youtube=True, quickjs_available=True, retry_count=1,
+        )[0].action, "quickjs")
+        self.assertEqual(recovery_steps(
+            failure, is_youtube=True, quickjs_available=True, retry_count=1,
+            quickjs_attempted=True,
+        ), ())
+        self.assertEqual(recovery_steps(
+            failure, is_youtube=True, quickjs_available=False, retry_count=0,
+        ), ())
+
+    def test_auth_failure_requires_consent_action(self) -> None:
+        failure = classify_failure("Sign in to confirm your age", 1)
+        self.assertEqual(failure.kind, FailureKind.AUTH_REQUIRED)
+        self.assertEqual(recovery_steps(
+            failure, is_youtube=True, quickjs_available=False, retry_count=0,
+        )[0].action, "ask_cookies")
 
 
 if __name__ == "__main__":
