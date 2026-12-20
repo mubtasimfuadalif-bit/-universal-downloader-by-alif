@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +16,7 @@ from core.configuration import Config, ConfigError
 from core.history import TaskStore
 from core.platform import PlatformInfo
 from core.recovery import FailureKind, classify_failure, recovery_steps
+from core.runtime import RuntimeProbe
 from core.update import verify_sha256, version_tuple
 from core.utilities import redact_url, safe_filename, safe_output_path, validate_url
 
@@ -112,6 +114,36 @@ class PlatformTest(unittest.TestCase):
     def test_linux_detection(self, _machine, _system) -> None:
         info = PlatformInfo.detect()
         self.assertIn(info.kind, ("linux", "termux"))
+
+
+class RuntimeTest(unittest.TestCase):
+    def test_quickjs_is_reported_only_after_startup_check(self) -> None:
+        with (
+            patch("core.runtime.shutil.which", side_effect=lambda command: "/usr/bin/qjs" if command == "qjs" else None),
+            patch("core.runtime.subprocess.run", return_value=subprocess.CompletedProcess(["qjs"], 0)) as run,
+        ):
+            status = RuntimeProbe().dependencies()["quickjs"]
+        self.assertTrue(status.installed)
+        self.assertEqual(status.version, "ready")
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/qjs", "-e", "1+1"])
+
+    def test_broken_quickjs_is_reported_missing(self) -> None:
+        with (
+            patch("core.runtime.shutil.which", side_effect=lambda command: "/usr/bin/qjs" if command == "qjs" else None),
+            patch("core.runtime.subprocess.run", return_value=subprocess.CompletedProcess(["qjs"], 1)),
+        ):
+            status = RuntimeProbe().dependencies()["quickjs"]
+        self.assertFalse(status.installed)
+        self.assertEqual(status.version, "failed startup check")
+
+    def test_quickjs_timeout_is_reported_missing(self) -> None:
+        with (
+            patch("core.runtime.shutil.which", side_effect=lambda command: "/usr/bin/qjs" if command == "qjs" else None),
+            patch("core.runtime.subprocess.run", side_effect=subprocess.TimeoutExpired(["qjs"], 5)),
+        ):
+            status = RuntimeProbe().dependencies()["quickjs"]
+        self.assertFalse(status.installed)
+        self.assertEqual(status.version, "failed startup check")
 
 
 class UpdateTest(unittest.TestCase):

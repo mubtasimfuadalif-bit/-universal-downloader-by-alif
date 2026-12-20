@@ -1,4 +1,25 @@
-# Universal Downloader by Alif v31.2
+# Universal Downloader by Alif v31.3
+
+## Required QuickJS runtime and streamlined cross-platform setup
+
+- QuickJS is installed and validated as a required runtime on Windows, Debian-based Linux, and Termux.
+- Linux installs the `quickjs` package and verifies `qjs -e '1+1'`; Termux installs `quickjs-ng` and runs the same check.
+- Windows obtains the matching official QuickJS-NG executable, verifies its GitHub release SHA-256 digest, runs a startup check, then stores it under the ALIF user configuration directory.
+- Failed or missing QuickJS now stops installation rather than reporting success or describing the runtime as optional.
+- Rebuilt the README around exactly three compact one-line install commands, one per supported platform, and clearer beginner-focused usage/security/update instructions.
+- Added regression tests for Linux QuickJS dependency installation and Windows asset integrity handling.
+
+## Verification
+
+- Standard-library unit/integration tests, Python compilation, Termux shell syntax, Linux CLI, source archive integrity, and checksum.
+- Actual Windows and Android/Termux execution, live downloads, and Cinnamon desktop visuals require native devices and were not available here.
+
+## Release asset
+
+- ZIP: `dist/Universal-Downloader-by-Alif-v31.3.zip`
+- SHA-256 sidecar: `dist/Universal-Downloader-by-Alif-v31.3.zip.sha256`
+
+## Historical v31.2 dashboard, update, and installer fixes
 
 ## Dashboard, update, and one-line installer fixes
 
@@ -26,7 +47,7 @@
 - Recreated the Windows-style cyber terminal dashboard, boot status, two-column menu, quality menu, and advanced settings for Linux.
 - Implemented explicit, bounded retry handling for transient network problems.
 - Runs YouTube client fallbacks only when yt-dlp reports a relevant client compatibility issue on a YouTube URL.
-- Uses QuickJS only when yt-dlp reports a JavaScript challenge and `qjs` is available.
+- Uses QuickJS only when yt-dlp reports a JavaScript challenge; v31.3 now installs and validates `qjs` as a required runtime.
 - Offers a one-download browser-cookie prompt for authenticated media you are authorized to access; it does not close the browser or store cookies in config.
 - Stops on CAPTCHA, access denial, rate limiting, unsupported URLs, and unavailable/private media, with clear next steps. It does not automate or bypass these restrictions.
 - Adds network/repair diagnostics, clipboard input, YouTube search shorthand, queue display, and sensitive query redaction in history.
@@ -37,7 +58,7 @@
 - Windows and Termux implementations remain intact; version markers are updated to 31.1.
 - 29 standard-library tests cover core configuration, queue, safety, recovery, installer cleanup, and dashboard handling.
 - Windows, Android/Termux, real downloads, and Cinnamon graphical launcher behavior require native/manual verification; they were not run in this environment.
-- No Deno dependency exists. QuickJS remains optional through yt-dlp's documented interface.
+- No Deno dependency exists. v31.1 originally treated QuickJS as optional; v31.3 makes it a required installed runtime.
 
 ## Release asset
 
@@ -87,7 +108,7 @@
 
 - Real downloads were not executed in this Linux environment because `yt-dlp`, `aria2c`, and FFmpeg are not installed.
 - Cinnamon rendering, panel pinning, desktop launch trust, Windows execution, and Termux execution require manual verification on their native platforms.
-- QuickJS is optional and is used only through supported `yt-dlp` runtime arguments.
+- At v31.0 QuickJS was optional; v31.3 installs it as a required runtime and uses only the supported `yt-dlp` integration.
 - Deno was not present in the baseline and no Deno compatibility layer was invented.
 - The repository has no license file.
 

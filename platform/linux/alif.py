@@ -29,7 +29,7 @@ from core.recovery import classify_failure, recovery_steps
 from ui import TerminalUI
 
 
-VERSION = "31.2"
+VERSION = "31.3"
 OFFICIAL_REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
 UI = TerminalUI(VERSION)
 
@@ -603,11 +603,20 @@ def diagnose(engine: Engine) -> None:
         if privilege and not shutil.which("sudo"):
             UI.message("[X] sudo is required to install system packages.", "error")
             return
-        packages = ["yt-dlp"] if choice == "u" else [
-            package
-            for package, command in (("yt-dlp", "yt-dlp"), ("aria2", "aria2c"), ("ffmpeg", "ffmpeg"))
-            if not shutil.which(command)
-        ]
+        if choice == "u":
+            packages = ["yt-dlp"]
+        else:
+            dependencies = engine.dependencies(refresh=True)
+            packages = [
+                package
+                for package, dependency in (
+                    ("yt-dlp", "yt-dlp"),
+                    ("aria2", "aria2"),
+                    ("ffmpeg", "ffmpeg"),
+                    ("quickjs", "quickjs"),
+                )
+                if not dependencies[dependency][0]
+            ]
         if not packages:
             UI.message("[OK] All core tools are installed.", "success")
             return

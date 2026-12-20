@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
-set "APP_VER=31.2"
+set "APP_VER=31.3"
 title ALIF CYBER ENGINE V!APP_VER!
 mode con cols=120 lines=45 >nul 2>&1
 
@@ -84,6 +84,13 @@ call :SET_LANG
 :: ======================================================================
 call :PROBE
 if "!QJS_OK!"=="0" (call :INSTALL_QJS & call :PROBE)
+if "!QJS_OK!"=="0" (
+    echo.
+    echo(!cR!   [!] QuickJS runtime is required and could not be installed.!c0!
+    echo(!cY!       Check internet access and Windows architecture, then relaunch.!c0!
+    pause
+    exit /b 1
+)
 call :CALC_FREE
 
 :BOOT
@@ -113,11 +120,15 @@ echo(!cC!  =====================================================================
 echo(!cW!      ACCESS GRANTED.  WELCOME TO ALIF CYBER ENGINE V!APP_VER!!c0!
 echo(!cC!  ==============================================================================
 
-if "!YTDLP_OK!"=="0" (
+set "_NEED_CORE=0"
+if "!YTDLP_OK!"=="0" set "_NEED_CORE=1"
+if "!ARIA_OK!"=="0" set "_NEED_CORE=1"
+if "!FFMPEG_OK!"=="0" set "_NEED_CORE=1"
+if "!_NEED_CORE!"=="1" (
     echo.
-    echo(!cY!   yt-dlp is missing - the core engine cannot run without it.!c0!
-    choice /c YN /n /m "    Install missing components now via winget? [Y/N] "
-    if not errorlevel 2 call :AUTO_INSTALL
+    echo(!cY!   Installing required download tools...!c0!
+    call :AUTO_INSTALL
+    if errorlevel 1 exit /b 1
 )
 if "!AUTO_UPDATE!"=="1" if "!YTDLP_OK!"=="1" if not "!LAST_UPDATE!"=="!TODAY!" (
     yt-dlp --update-to !UPDATE_CHANNEL! >nul 2>&1
@@ -1159,10 +1170,10 @@ exit /b
 :INSTALL_QJS
 set "QJS_DIR=!CFG_DIR!\bin"
 if not exist "!QJS_DIR!" mkdir "!QJS_DIR!" >nul 2>&1
-set "QJS_URL=https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-windows-x86_64.exe"
-if /i "!PROCESSOR_ARCHITECTURE!"=="x86" if not defined PROCESSOR_ARCHITEW6432 set "QJS_URL=https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-windows-x86.exe"
+set "QJS_ASSET=qjs-windows-x86_64.exe"
+if /i "!PROCESSOR_ARCHITECTURE!"=="x86" if not defined PROCESSOR_ARCHITEW6432 set "QJS_ASSET=qjs-windows-x86.exe"
 echo(!cC!   !P_ARR! Installing portable QuickJS-NG...!c0!
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -Uri '!QJS_URL!' -OutFile '!QJS_DIR!\qjs.exe'; & '!QJS_DIR!\qjs.exe' -e '1+1' | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'QuickJS test failed' }" >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $r=Invoke-RestMethod -Uri 'https://api.github.com/repos/quickjs-ng/quickjs/releases/latest' -Headers @{Accept='application/vnd.github+json';'User-Agent'='ALIF-Installer'}; $a=$r.assets | Where-Object { $_.name -eq '!QJS_ASSET!' } | Select-Object -First 1; if ($null -eq $a -or $null -eq $a.digest -or $a.browser_download_url -notlike 'https://github.com/quickjs-ng/quickjs/releases/download/*') { throw 'Missing trusted QuickJS release metadata' }; $tmp='!QJS_DIR!\qjs.tmp.exe'; Invoke-WebRequest -Uri $a.browser_download_url -OutFile $tmp; if ((Get-FileHash $tmp -Algorithm SHA256).Hash.ToLowerInvariant() -ne $a.digest.Replace('sha256:','').ToLowerInvariant()) { throw 'QuickJS SHA-256 mismatch' }; & $tmp -e '1+1' | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'QuickJS startup check failed' }; Move-Item -Path $tmp -Destination '!QJS_DIR!\qjs.exe' -Force" >nul 2>&1
 if exist "!QJS_DIR!\qjs.exe" (
     set "PATH=!QJS_DIR!;%PATH%"
     qjs -e "1+1" >nul 2>&1
@@ -1171,6 +1182,7 @@ if exist "!QJS_DIR!\qjs.exe" (
         exit /b 0
     )
 )
+del /q "!QJS_DIR!\qjs.tmp.exe" >nul 2>&1
 echo(!cR!   [!] QuickJS download or startup failed. Check internet connection.!c0!
 exit /b 1
 
@@ -1179,7 +1191,7 @@ where winget >nul 2>&1
 if errorlevel 1 (
     echo(!cR!   winget was not found. Install App Installer from the Microsoft Store.!c0!
     pause
-    exit /b
+    exit /b 127
 )
 if "!YTDLP_OK!"=="0"  winget install -e --id yt-dlp.yt-dlp --silent --accept-source-agreements --accept-package-agreements
 if "!ARIA_OK!"=="0"   winget install -e --id aria2.aria2 --silent --accept-source-agreements --accept-package-agreements
@@ -1187,6 +1199,30 @@ if "!FFMPEG_OK!"=="0" winget install -e --id Gyan.FFmpeg --silent --accept-sourc
 if "!QJS_OK!"=="0" call :INSTALL_QJS
 call :REFRESH_PATH
 call :PROBE
+if "!YTDLP_OK!"=="0" (
+    echo.
+    echo(!cR!   [!] Required yt-dlp engine is still missing.!c0!
+    pause
+    exit /b 1
+)
+if "!ARIA_OK!"=="0" (
+    echo.
+    echo(!cR!   [!] Required aria2c engine is still missing.!c0!
+    pause
+    exit /b 1
+)
+if "!FFMPEG_OK!"=="0" (
+    echo.
+    echo(!cR!   [!] Required FFmpeg engine is still missing.!c0!
+    pause
+    exit /b 1
+)
+if "!QJS_OK!"=="0" (
+    echo.
+    echo(!cR!   [!] Required QuickJS runtime is still missing.!c0!
+    pause
+    exit /b 1
+)
 echo.
 echo(!cG!   [OK] Install step finished. If a tool still shows missing, restart this program.!c0!
 pause

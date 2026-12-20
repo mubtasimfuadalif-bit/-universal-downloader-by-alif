@@ -79,9 +79,6 @@ class TerminalUI:
                 match = re.search(r"\d+(?:\.\d+)+(?:[-+][\w.-]+)?", version)
                 state = match.group(0) if match else "ready"
                 color = self.green
-            elif name == "quickjs":
-                state = "optional"
-                color = self.dim
             else:
                 state = "MISSING"
                 color = self.red
