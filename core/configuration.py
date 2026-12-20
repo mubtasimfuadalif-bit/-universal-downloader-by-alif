@@ -13,6 +13,7 @@ DEFAULTS: dict[str, Any] = {
     "fragments": 8,
     "proxy": "",
     "cookies": "",
+    "cookies_browser": "firefox",
     "impersonate": "chrome",
     "rate": "",
     "force_ipv4": False,
@@ -47,6 +48,7 @@ class Config:
             self.path = Path.home() / ".config" / "alif" / "config.json"
 
         self.data = deepcopy(DEFAULTS)
+        self.warnings: list[str] = []
         if not self.data["main_dir"]:
             self.data["main_dir"] = str(Path.home() / "Downloads" / "ALIF")
         self.load()
@@ -61,14 +63,16 @@ class Config:
             self.data.update(loaded)
             self.validate()
         except json.JSONDecodeError as exc:
+            backup = self.path.with_suffix(".json.bak")
             try:
-                backup = self.path.with_suffix(".json.bak")
                 backup.write_text(self.path.read_text(encoding="utf-8"), encoding="utf-8")
             except OSError:
-                pass
+                backup = None
             self.data = deepcopy(DEFAULTS)
             if not self.data["main_dir"]:
                 self.data["main_dir"] = str(Path.home() / "Downloads" / "ALIF")
+            suffix = f" Backup saved to {backup}." if backup else " Could not create a backup."
+            self.warnings.append(f"Invalid JSON configuration; defaults loaded.{suffix}")
         except OSError as exc:
             raise ConfigError(str(exc)) from exc
 
@@ -89,7 +93,7 @@ class Config:
                 raise ConfigError(f"{field} must be between {low} and {high}")
 
         for field in (
-            "proxy", "cookies", "impersonate", "rate",
+            "proxy", "cookies", "cookies_browser", "impersonate", "rate",
             "update_channel", "language", "main_dir",
         ):
             if not isinstance(self.data[field], str):
@@ -105,6 +109,10 @@ class Config:
 
         if self.data["language"] not in ("EN", "BN"):
             raise ConfigError("language must be EN or BN")
+        if self.data["cookies_browser"] not in (
+            "chrome", "chromium", "firefox", "edge", "brave", "opera", "vivaldi",
+        ):
+            raise ConfigError("cookies_browser must name a supported browser")
         if self.data["update_channel"] not in ("stable", "nightly", "master"):
             raise ConfigError("update_channel must be stable, nightly, or master")
         if self.data["existing_file"] not in ("overwrite", "skip", "rename"):

@@ -31,9 +31,10 @@ jobs:
           mkdir -p dist
           python3 - <<'PY'
           from pathlib import Path
+          import hashlib
           import zipfile
           root = Path(".")
-          out = root / "dist" / "Universal-Downloader-by-Alif-v31.0.zip"
+          out = root / "dist" / "Universal-Downloader-by-Alif-v31.1.zip"
           excluded = {".git", "dist", "__pycache__"}
           with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
               for path in sorted(root.rglob("*")):
@@ -48,6 +49,8 @@ jobs:
           with zipfile.ZipFile(out) as archive:
               if archive.testzip() is not None:
                   raise SystemExit("ZIP integrity check failed")
+          digest = hashlib.sha256(out.read_bytes()).hexdigest()
+          out.with_suffix(".zip.sha256").write_text(f"{digest}  {out.name}\n")
           print("ZIP integrity passed")
           PY
       - name: Verify no private-key patterns

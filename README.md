@@ -1,6 +1,6 @@
 # ALIF CYBER ENGINE — Universal Downloader
 
-**Release: v31.0**
+**Release: v31.1**
 
 ALIF CYBER ENGINE is a cross-platform terminal downloader for Windows, Android/Termux, and Linux desktops. It uses `yt-dlp` for media and playlists, `aria2c` for direct files and torrents, and FFmpeg for conversion and merging.
 
@@ -24,6 +24,9 @@ ALIF CYBER ENGINE is a cross-platform terminal downloader for Windows, Android/T
 - JSON diagnostic report
 - GitHub API release update checks
 - Standard-library unit tests and GitHub Actions CI
+- Windows-style Linux dashboard, dependency boot status, and advanced settings
+- Failure-aware bounded recovery with explicit browser-cookie consent
+- Safe stop guidance for CAPTCHA, access-denied, rate-limited, and unavailable content
 
 ## Linux Mint / Ubuntu Installation
 
@@ -219,6 +222,6 @@ Cinnamon may ask for confirmation the first time a launcher is run. Allow execut
 
 ## Compatibility
 
-The Windows `.bat` and Termux `.sh` implementations remain in the repository. v31.0 preserves their existing behavior and updates their version identifier.
+The Windows `.bat` and Termux `.sh` implementations remain in the repository. v31.1 preserves their existing behavior and updates their version identifier. The Linux redesign has automated CLI/core coverage, but Mint/Cinnamon desktop behavior still requires manual verification on that desktop.
 
-Windows and Termux require manual verification in their native environments before release sign-off. Linux functionality can be tested on Linux Mint or Debian-derived systems.
+Windows and Termux require manual verification in their native environments. Do not treat generic Linux CI as a substitute for Linux Mint/Cinnamon desktop verification.

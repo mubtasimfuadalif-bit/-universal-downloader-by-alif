@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
-set "APP_VER=31.0"
+set "APP_VER=31.1"
 title ALIF CYBER ENGINE V!APP_VER!
 mode con cols=120 lines=45 >nul 2>&1
 
