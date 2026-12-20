@@ -20,7 +20,7 @@ cW="\033[97m"
 cD="\033[90m"
 P_ARR="${cG}[>]${c0}"
 
-APP_VER="31.4"
+APP_VER="31.5"
 CFG_DIR="$HOME/.alif_engine"
 CFG_FILE="$CFG_DIR/config.conf"
 LOG_FILE="$CFG_DIR/history.log"
@@ -82,10 +82,11 @@ if [ "$AUTO_UPDATE" -eq 1 ]; then
     if [ ! -f "$UPDATER" ]; then
         mkdir -p "$(dirname "$UPDATER")"
         if curl -fsSL --retry 2 \
-            "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.4/platform/updater.py" \
+            "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.5/platform/updater.py" \
             -o "$UPDATER.tmp"; then
             mv "$UPDATER.tmp" "$UPDATER"
         else
+            rm -f "$UPDATER.tmp"
             echo -e "${cY}[!] Verified updater bootstrap failed; keeping the installed version.${c0}"
         fi
     fi
@@ -101,6 +102,8 @@ if [ "$AUTO_UPDATE" -eq 1 ]; then
         UPDATE_RC=$?
         if [ "$UPDATE_RC" -eq 10 ]; then
             exec bash "$HOME/alif.sh" "$@"
+        elif [ "$UPDATE_RC" -eq 130 ]; then
+            echo -e "${cY}[!] Update cancelled; continuing with installed versions.${c0}"
         elif [ "$UPDATE_RC" -ne 0 ]; then
             echo -e "${cY}[!] Verified updates failed safely; the installed versions were kept.${c0}"
         fi
@@ -736,6 +739,8 @@ update_now() {
     UPDATE_RC=$?
     if [ "$UPDATE_RC" -eq 10 ]; then
         exec bash "$HOME/alif.sh" "$@"
+    elif [ "$UPDATE_RC" -eq 130 ]; then
+        echo -e "${cY}[!] Update cancelled; installed versions were kept.${c0}"
     elif [ "$UPDATE_RC" -ne 0 ]; then
         echo -e "${cY}[!] Update failed safely; installed files were kept.${c0}"
     fi
@@ -769,7 +774,7 @@ show_readme() {
     clear
     show_logo
     cat << 'EOF' > "$README_FILE"
-    ALIF CYBER ENGINE V31.4 - USER MANUAL
+    ALIF CYBER ENGINE V31.5 - USER MANUAL
     =======================================================
     1. MEDIA DOWNLOAD [1] : YouTube, FB, IG, TikTok, X (Anti-Block ready).
     2. PLAYLIST [2]       : Download full playlist.

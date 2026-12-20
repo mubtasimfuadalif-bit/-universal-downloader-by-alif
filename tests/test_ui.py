@@ -37,7 +37,7 @@ class TerminalUITest(unittest.TestCase):
         self.assertEqual(ui.reset, "")
 
     def test_dependency_versions_are_compact_wrapped_and_required_runtime_is_clear(self) -> None:
-        ui = TerminalUI("31.4")
+        ui = TerminalUI("31.5")
         ui.enabled = False
         ui.width = 72
         values = {
@@ -56,7 +56,7 @@ class TerminalUITest(unittest.TestCase):
         self.assertTrue(any("ffmpeg: 6.1.1" in line for line in lines))
         self.assertTrue(any("quickjs: MISSING" in line for line in lines))
         self.assertNotIn("Copyright", output.getvalue())
-        self.assertIn("V31.4", output.getvalue())
+        self.assertIn("V31.5", output.getvalue())
 
     def test_dashboard_main_menu_renders_and_exits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -86,6 +86,25 @@ class TerminalUITest(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 self.assertEqual(alif.check_update(), 0)
         self.assertIn("Verified update check completed.", output.getvalue())
+
+    def test_auto_update_cancellation_is_nonfatal(self) -> None:
+        config = SimpleNamespace(data={"auto_update": True})
+        output = io.StringIO()
+        with (
+            patch.object(alif, "run_verified_updates", return_value=130),
+            contextlib.redirect_stdout(output),
+        ):
+            self.assertIsNone(alif.maybe_auto_update(config))
+        self.assertIn("continuing to the dashboard", output.getvalue())
+
+    def test_parent_process_handles_ctrl_c_during_update_subprocess(self) -> None:
+        output = io.StringIO()
+        with (
+            patch.object(alif.subprocess, "run", side_effect=KeyboardInterrupt),
+            contextlib.redirect_stdout(output),
+        ):
+            self.assertEqual(alif.run_verified_updates(), 130)
+        self.assertIn("Update cancelled", output.getvalue())
 
     def test_repair_installs_quickjs_when_present_binary_fails_startup(self) -> None:
         engine = SimpleNamespace(

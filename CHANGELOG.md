@@ -1,5 +1,12 @@
 # Changelog
 
+## v31.5
+
+- Streamed verified update assets in chunks, retry temporary network failures with a bounded policy, and discard incomplete temporary files.
+- Handle Ctrl+C during update downloads without a Python traceback; Linux, Windows, and Termux launchers continue with installed versions after automatic update cancellation.
+- Fixed Windows launch/update handling so only a successful app replacement exits for restart; cancellation no longer looks like a successful update.
+- Existing v31.4 Linux/Windows/Termux installations should rerun the v31.5 installer once to receive the cancellation-safe updater.
+
 ## v31.4
 
 - Fixed Linux direct-file downloads falsely treating HTTP error responses as successful transfers.
