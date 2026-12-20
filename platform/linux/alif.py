@@ -31,7 +31,7 @@ from core.runtime import RuntimeProbe
 from ui import TerminalUI
 
 
-VERSION = "31.6"
+VERSION = "31.7"
 UI = TerminalUI(VERSION)
 
 
@@ -672,7 +672,7 @@ def show_boot(engine: Engine) -> None:
 
 def diagnose(engine: Engine) -> None:
     check_dependencies(engine)
-    print("\n  [U] Install verified ALIF / yt-dlp updates")
+    print("\n  [U] Check and install ALIF / yt-dlp updates")
     print("  [W] Install missing core tools")
     print("  [N] Test HTTPS connection")
     print("  [F] Open ALIF config directory")
@@ -778,7 +778,7 @@ def run_verified_updates() -> int:
             UI.message("[!] Update cancelled; continuing with the installed ALIF version.", "warning")
         else:
             UI.message(
-                "[!] Verified automatic update failed; the installed app and downloader were kept.",
+                "[!] An update check failed; any completed component updates were kept.",
                 "warning",
             )
     return result.returncode

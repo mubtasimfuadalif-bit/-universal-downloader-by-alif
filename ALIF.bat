@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 chcp 65001 >nul 2>&1
-set "APP_VER=31.6"
+set "APP_VER=31.7"
 title ALIF CYBER ENGINE V!APP_VER!
 mode con cols=120 lines=45 >nul 2>&1
 
@@ -803,7 +803,7 @@ call :STAT_LINE "Python / pip" "!PY_CMD!" !_py!
 echo(!cD!   Cookie browser: !COOKIES_BROWSER!   //   Channel: !UPDATE_CHANNEL!   //   Free: !FREE_GB!!c0!
 echo.
 echo(!cC!  ------------------------------- REPAIR ACTIONS -------------------------------
-echo    !cY![U]!c0! Update yt-dlp                 !cY![W]!c0! Install ALL missing tools (winget)
+echo    !cY![U]!c0! Update ALIF + yt-dlp          !cY![W]!c0! Install ALL missing tools (winget)
 echo    !cY![P]!c0! Install PO-Token plugin       !cY![I]!c0! Install curl_cffi (impersonation)
 echo    !cY![D]!c0! Install QuickJS               !cY![N]!c0! Network test
 echo    !cY![F]!c0! Open config folder            !cY![H]!c0! Clear history log
@@ -1220,7 +1220,7 @@ if not defined PY_CMD (
 )
 if not exist "!CFG_DIR!\updater.py" (
     echo(!cC!   !P_ARR! Installing the verified-updater bootstrap...!c0!
-    curl.exe --fail --location --silent --show-error --retry 2 "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.6/platform/updater.py" -o "!CFG_DIR!\updater.py.tmp"
+    curl.exe --fail --location --silent --show-error --retry 2 "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.7/platform/updater.py" -o "!CFG_DIR!\updater.py.tmp"
     if errorlevel 1 (
         del /q "!CFG_DIR!\updater.py.tmp" >nul 2>&1
         echo(!cY!   [!] Updater bootstrap download failed; the installed version was kept.!c0!
@@ -1232,7 +1232,7 @@ if not exist "!CFG_DIR!\updater.py" (
         exit /b 1
     )
 )
-echo(!cC!   !P_ARR! Checking signed release metadata and SHA-256 digests...!c0!
+echo(!cC!   !P_ARR! Checking repository, release, and downloader updates...!c0!
 !PY_CMD! "!CFG_DIR!\updater.py" --platform windows --app-version "!APP_VER!" --target "%~f0" --updater-target "!CFG_DIR!\updater.py" --yt-dlp-dir "!CFG_DIR!\bin"
 set "_UPDATE_RC=!errorlevel!"
 if "!_UPDATE_RC!"=="10" (
@@ -1243,7 +1243,7 @@ if "!_UPDATE_RC!"=="10" (
 if "!_UPDATE_RC!"=="130" (
     echo(!cY!   [!] Update cancelled; continuing with installed versions.!c0!
 ) else if not "!_UPDATE_RC!"=="0" (
-    echo(!cY!   [!] Update failed safely; the installed versions were kept.!c0!
+    echo(!cY!   [!] Update check failed; completed component updates were kept.!c0!
 )
 call :REFRESH_PATH
 call :PROBE

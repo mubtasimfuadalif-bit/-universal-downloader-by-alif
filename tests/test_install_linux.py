@@ -93,7 +93,7 @@ class LinuxInstallerTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("31.6", result.stdout)
+            self.assertIn("31.7", result.stdout)
 
     def test_installed_terminal_command_runs_outside_project_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -112,7 +112,7 @@ class LinuxInstallerTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("31.6", result.stdout)
+            self.assertIn("31.7", result.stdout)
             self.assertTrue(app.is_file())
 
     def test_detects_aria2c_by_its_executable_name(self) -> None:

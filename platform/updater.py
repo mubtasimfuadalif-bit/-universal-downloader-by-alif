@@ -30,6 +30,8 @@ USER_AGENT = "ALIF-Verified-Updater"
 TIMEOUT = 20
 DOWNLOAD_CHUNK_SIZE = 64 * 1024
 DOWNLOAD_ATTEMPTS = 3
+MAX_REPOSITORY_ARCHIVE_SIZE = 64 * 1024 * 1024
+MAX_ARCHIVE_UNCOMPRESSED_SIZE = 64 * 1024 * 1024
 
 
 def version_key(value: str) -> tuple[int, ...]:
@@ -46,6 +48,118 @@ def request_json(url: str) -> dict[str, Any]:
     if not isinstance(result, dict):
         raise ValueError(f"Unexpected JSON response from {url}")
     return result
+
+
+def request_bytes(url: str, allowed_prefix: str, max_size: int) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        if not response.geturl().startswith(allowed_prefix):
+            raise ValueError("Download redirected away from its expected GitHub host/path")
+        payload = response.read(max_size + 1)
+    if len(payload) > max_size:
+        raise ValueError("GitHub response exceeds the allowed size")
+    return payload
+
+
+def git_blob_sha(payload: bytes) -> str:
+    header = f"blob {len(payload)}\0".encode("ascii")
+    return hashlib.sha1(header + payload, usedforsecurity=False).hexdigest()
+
+
+def repository_head_version() -> tuple[str, str, str]:
+    commit = request_json(f"https://api.github.com/repos/{ALIF_REPO}/commits/main")
+    commit_sha = str(commit.get("sha", ""))
+    tree = commit.get("commit", {}).get("tree", {})
+    tree_sha = str(tree.get("sha", "")) if isinstance(tree, dict) else ""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit_sha) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+        raise ValueError("GitHub repository returned an invalid commit or tree identifier")
+
+    raw_version_url = f"https://raw.githubusercontent.com/{ALIF_REPO}/{commit_sha}/version.txt"
+    version_payload = request_bytes(
+        raw_version_url,
+        f"https://raw.githubusercontent.com/{ALIF_REPO}/{commit_sha}/",
+        1024,
+    )
+    version = version_payload.decode("ascii").strip()
+    if not re.fullmatch(r"\d+(?:\.\d+)*", version):
+        raise ValueError("GitHub repository version is missing or invalid")
+    return version, commit_sha, tree_sha
+
+
+def repository_application_members(
+    commit_sha: str,
+    tree_sha: str,
+    platform_name: str,
+) -> dict[str, bytes]:
+    tree_result = request_json(
+        f"https://api.github.com/repos/{ALIF_REPO}/git/trees/{tree_sha}?recursive=1"
+    )
+    if tree_result.get("truncated") is True or not isinstance(tree_result.get("tree"), list):
+        raise ValueError("GitHub repository tree is incomplete")
+
+    if platform_name == "linux":
+        required = {
+            "platform/linux/alif.py",
+            "platform/linux/ui.py",
+            "platform/updater.py",
+            "version.txt",
+            "core/__init__.py",
+            "core/configuration.py",
+            "core/diagnostics.py",
+            "core/history.py",
+            "core/recovery.py",
+            "core/runtime.py",
+            "core/utilities.py",
+        }
+    else:
+        required = {
+            "ALIF.bat" if platform_name == "windows" else "ALIF.sh",
+            "platform/updater.py",
+            "version.txt",
+        }
+    for entry in tree_result["tree"]:
+        if not isinstance(entry, dict):
+            raise ValueError("GitHub repository tree contains an invalid entry")
+        path = str(entry.get("path", ""))
+        if path.startswith("core/") and path.count("/") == 1 and path.endswith(".py"):
+            required.add(path)
+    tree_blobs = {
+        str(entry.get("path")): str(entry.get("sha"))
+        for entry in tree_result["tree"]
+        if isinstance(entry, dict)
+        and str(entry.get("path")) in required
+        and entry.get("type") == "blob"
+        and entry.get("mode") in ("100644", "100755")
+    }
+    if not required.issubset(tree_blobs):
+        raise ValueError("GitHub repository is missing required application files")
+
+    archive_url = f"https://codeload.github.com/{ALIF_REPO}/zip/{commit_sha}"
+    payload = request_bytes(
+        archive_url,
+        archive_url,
+        MAX_REPOSITORY_ARCHIVE_SIZE,
+    )
+
+    archive = archive_members(payload)
+    roots = {PurePosixPath(name).parts[0] for name in archive if PurePosixPath(name).parts}
+    if len(roots) != 1:
+        raise ValueError("GitHub repository archive has an unexpected root layout")
+    root = roots.pop() + "/"
+    normalized = {
+        name[len(root):]: content
+        for name, content in archive.items()
+        if name.startswith(root) and name[len(root):]
+    }
+    selected: dict[str, bytes] = {}
+    for name in required:
+        content = normalized.get(name)
+        if content is None or git_blob_sha(content) != tree_blobs[name]:
+            raise ValueError(f"GitHub repository file failed Git object verification: {name}")
+        selected[name] = content
+    if selected["version.txt"].decode("ascii").strip() == "":
+        raise ValueError("GitHub repository version file is empty")
+    return selected
 
 
 def official_asset(release: dict[str, Any], repo: str, name: str) -> tuple[str, str]:
@@ -264,14 +378,17 @@ def update_termux_ytdlp(cache_dir: Path, force: bool = False) -> bool:
 
 def archive_members(payload: bytes) -> dict[str, bytes]:
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        infos = archive.infolist()
+        if sum(info.file_size for info in infos) > MAX_ARCHIVE_UNCOMPRESSED_SIZE:
+            raise ValueError("ALIF release ZIP exceeds the allowed uncompressed size")
         if archive.testzip() is not None:
             raise ValueError("ALIF release ZIP failed its integrity check")
         members: dict[str, bytes] = {}
-        for name in archive.namelist():
-            path = PurePosixPath(name)
+        for info in infos:
+            path = PurePosixPath(info.filename)
             if path.is_absolute() or ".." in path.parts:
                 raise ValueError("ALIF release ZIP contains an unsafe path")
-            members[name] = archive.read(name)
+            members[info.filename] = archive.read(info.filename)
     return members
 
 
@@ -299,6 +416,8 @@ def update_linux_app(members: dict[str, bytes], app_root: Path) -> None:
 def replace_files_transactionally(updates: dict[Path, bytes]) -> None:
     if not updates:
         raise ValueError("No application files were selected for update")
+    for destination in updates:
+        destination.parent.mkdir(parents=True, exist_ok=True)
     roots = {path.parent for path in updates}
     common = Path(os.path.commonpath([str(root) for root in roots]))
     with tempfile.TemporaryDirectory(prefix=".alif-update-", dir=common) as directory:
@@ -306,7 +425,6 @@ def replace_files_transactionally(updates: dict[Path, bytes]) -> None:
         originals: dict[Path, tuple[bytes, int] | None] = {}
         staged: dict[Path, Path] = {}
         for index, (destination, payload) in enumerate(updates.items()):
-            destination.parent.mkdir(parents=True, exist_ok=True)
             originals[destination] = (
                 (destination.read_bytes(), stat.S_IMODE(destination.stat().st_mode))
                 if destination.is_file()
@@ -342,16 +460,85 @@ def update_application(
     updater_target: Path | None,
     secondary_target: Path | None = None,
 ) -> bool:
-    release = request_json(f"https://api.github.com/repos/{ALIF_REPO}/releases/latest")
-    tag = str(release.get("tag_name", "")).strip()
-    latest = tag.lstrip("v")
-    if not version_key(latest) or version_key(latest) <= version_key(current_version):
-        print(f"[ALIF] Application v{current_version} is current.")
+    current_key = version_key(current_version)
+    if not current_key:
+        raise ValueError(f"Installed application version is invalid: {current_version}")
+
+    release: dict[str, Any] | None = None
+    release_tag = ""
+    release_key: tuple[int, ...] = ()
+    release_error: Exception | None = None
+    print(f"[ALIF] Checking the latest published release from {ALIF_REPO}.")
+    try:
+        release = request_json(f"https://api.github.com/repos/{ALIF_REPO}/releases/latest")
+        release_tag = str(release.get("tag_name", "")).strip()
+        release_key = version_key(release_tag.lstrip("v"))
+        if not release_key:
+            raise ValueError("Latest application release has no valid version")
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        urllib.error.URLError,
+        json.JSONDecodeError,
+        http.client.HTTPException,
+        TimeoutError,
+    ) as exc:
+        release_error = exc
+        print(f"[ALIF] Published release check failed: {exc}", file=sys.stderr)
+
+    repository_version = ""
+    repository_key: tuple[int, ...] = ()
+    commit_sha = ""
+    tree_sha = ""
+    repository_error: Exception | None = None
+    print(f"[ALIF] Checking {ALIF_REPO} main for versioned repository updates.")
+    try:
+        repository_version, commit_sha, tree_sha = repository_head_version()
+        repository_key = version_key(repository_version)
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        urllib.error.URLError,
+        json.JSONDecodeError,
+        http.client.HTTPException,
+        TimeoutError,
+    ) as exc:
+        repository_error = exc
+        print(f"[ALIF] Repository source check failed: {exc}", file=sys.stderr)
+
+    release_is_newer = bool(release_key and release_key > current_key)
+    repository_is_newer = bool(repository_key and repository_key > current_key)
+    if not release_is_newer and not repository_is_newer:
+        if release_error or repository_error:
+            raise RuntimeError(
+                f"Could not confirm all application update sources "
+                f"(published release: {release_error or 'checked'}; "
+                f"repository source: {repository_error or 'checked'})"
+            )
+        print(
+            f"[ALIF] Installed application v{current_version}; latest published "
+            f"release is {release_tag or 'unavailable'} and repository main is "
+            f"{repository_version or 'unavailable'}. No newer version is available."
+        )
         return False
 
-    archive_name = f"Universal-Downloader-by-Alif-{tag}.zip"
-    url, digest = official_asset(release, ALIF_REPO, archive_name)
-    members = archive_members(fetch_verified(url, digest))
+    if repository_is_newer and (not release_is_newer or repository_key > release_key):
+        members = repository_application_members(commit_sha, tree_sha, platform_name)
+        version_file = members.pop("version.txt").decode("ascii").strip()
+        if version_key(version_file) != repository_key:
+            raise ValueError("Repository archive version does not match verified repository metadata")
+        version = version_file
+        source = f"verified repository commit {commit_sha[:12]}"
+    else:
+        assert release is not None
+        archive_name = f"Universal-Downloader-by-Alif-{release_tag}.zip"
+        url, digest = official_asset(release, ALIF_REPO, archive_name)
+        members = archive_members(fetch_verified(url, digest))
+        version = release_tag.lstrip("v")
+        source = f"published release {release_tag}"
+
     if platform_name == "linux":
         if app_root is None:
             raise ValueError("Linux updates require an application directory")
@@ -359,14 +546,17 @@ def update_application(
     else:
         member = "ALIF.bat" if platform_name == "windows" else "ALIF.sh"
         if member not in members:
-            raise ValueError(f"ALIF release ZIP is missing {member}")
+            raise ValueError(f"ALIF update is missing {member}")
         updates = {target: members[member]}
         if updater_target is not None and "platform/updater.py" in members:
             updates[updater_target] = members["platform/updater.py"]
         if secondary_target is not None:
             updates[secondary_target] = members[member]
         replace_files_transactionally(updates)
-    print(f"[ALIF] Application updated to {latest}; user settings and downloads were not changed.")
+    print(
+        f"[ALIF] Application updated to {version} from the {source}; "
+        "user settings and downloads were not changed."
+    )
     return True
 
 
@@ -389,14 +579,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     app_updated = False
-    try:
-        if not args.skip_yt_dlp:
-            if args.platform == "termux":
-                cache = args.termux_cache or Path.home() / ".cache" / "alif"
-                update_termux_ytdlp(cache, force=args.force)
-            else:
-                update_ytdlp_binary(args.platform, args.yt_dlp_dir)
-        if not args.skip_app:
+    failures: list[str] = []
+
+    if not args.skip_app:
+        try:
             if args.target is None and args.platform != "linux":
                 raise ValueError("Windows and Termux updates require --target")
             app_updated = update_application(
@@ -407,14 +593,52 @@ def main() -> int:
                 args.updater_target,
                 args.secondary_target,
             )
-    except KeyboardInterrupt:
-        print("[ALIF] Update cancelled; incomplete downloads were discarded.", file=sys.stderr)
-        return 130
-    except (OSError, ValueError, RuntimeError, urllib.error.URLError, json.JSONDecodeError,
-            zipfile.BadZipFile, subprocess.SubprocessError) as exc:
-        print(f"[ALIF] Automatic update failed; the installed version was kept: {exc}", file=sys.stderr)
-        return 1
-    return 10 if app_updated else 0
+        except KeyboardInterrupt:
+            print("[ALIF] Application update cancelled; the installed version was kept.", file=sys.stderr)
+            return 130
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+            urllib.error.URLError,
+            json.JSONDecodeError,
+            http.client.HTTPException,
+            TimeoutError,
+            zipfile.BadZipFile,
+            subprocess.SubprocessError,
+        ) as exc:
+            message = f"application update failed: {exc}"
+            print(f"[ALIF] {message}; checking remaining components.", file=sys.stderr)
+            failures.append(message)
+
+    if not args.skip_yt_dlp:
+        try:
+            if args.platform == "termux":
+                cache = args.termux_cache or Path.home() / ".cache" / "alif"
+                update_termux_ytdlp(cache, force=args.force)
+            else:
+                update_ytdlp_binary(args.platform, args.yt_dlp_dir)
+        except KeyboardInterrupt:
+            print("[ALIF] Update cancelled while checking the downloader; the installed version was kept.", file=sys.stderr)
+            return 10 if app_updated else 130
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+            urllib.error.URLError,
+            json.JSONDecodeError,
+            http.client.HTTPException,
+            TimeoutError,
+            zipfile.BadZipFile,
+            subprocess.SubprocessError,
+        ) as exc:
+            message = f"downloader update failed: {exc}"
+            print(f"[ALIF] {message}; application update status is unaffected.", file=sys.stderr)
+            failures.append(message)
+
+    if failures:
+        print("[ALIF] Update check finished with issues: " + "; ".join(failures), file=sys.stderr)
+    return 10 if app_updated else 1 if failures else 0
 
 
 if __name__ == "__main__":

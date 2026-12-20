@@ -1,6 +1,23 @@
-# Universal Downloader by Alif v31.6
+# Universal Downloader by Alif v31.7
 
-## Linux terminal and download reliability
+## Automatic repository updates
+
+- Check the GitHub repository's `main` version and latest published release before checking yt-dlp; one failed component check no longer prevents the others.
+- Apply higher-version updates from merged `main` commits without waiting for a release asset. The updater pins one commit and verifies each installed file against that commit's Git tree before replacement.
+- Continue to verify published-release archives and yt-dlp executables with SHA-256 before installation.
+- Existing v31.6 and earlier installations need the v31.7 release once to receive the repository-aware updater. Later merged version bumps are discovered on launch.
+
+## Verification
+
+- Added regression tests for checking both update components after partial failure, and for installing a repository snapshot only after Git object verification.
+- Full-suite and package verification results are recorded in `TEST_REPORT.md`.
+
+## v31.7 package
+
+- ZIP: `dist/Universal-Downloader-by-Alif-v31.7.zip`
+- SHA-256 sidecar: `dist/Universal-Downloader-by-Alif-v31.7.zip.sha256`
+
+## Previous v31.6 Linux terminal and download reliability
 
 - Installer configures `~/.local/bin` for login and interactive Bash/Zsh shells. PATH edits are idempotent, guarded against duplicate entries, and removed cleanly by the uninstaller.
 - Installer output distinguishes new-terminal use from the current terminal and gives both a PATH export command and a direct `~/.local/bin/alif` launch command.

@@ -185,15 +185,252 @@ class UpdaterTest(unittest.TestCase):
         output = io.StringIO()
         with (
             patch.object(sys, "argv", [
-                "updater.py", "--platform", "linux", "--app-version", "31.6",
+                "updater.py", "--platform", "linux", "--app-version", "31.7",
                 "--yt-dlp-dir", "/tmp/alif-test-bin",
             ]),
+            patch.object(updater, "update_application", return_value=False),
             patch.object(updater, "update_ytdlp_binary", side_effect=KeyboardInterrupt),
             contextlib.redirect_stderr(output),
         ):
             self.assertEqual(updater.main(), 130)
         self.assertIn("Update cancelled", output.getvalue())
         self.assertNotIn("Traceback", output.getvalue())
+
+    def test_repository_branch_update_verifies_commit_tree_and_installs_new_app(self) -> None:
+        version_file = b"31.7\n"
+        app_files = {
+            "version.txt": version_file,
+            "platform/linux/alif.py": b"VERSION = '31.7'\n",
+            "platform/linux/ui.py": b"class TerminalUI: pass\n",
+            "platform/updater.py": b"# verified updater\n",
+            "core/__init__.py": b"",
+            "core/configuration.py": b"READY = True\n",
+            "core/diagnostics.py": b"READY = True\n",
+            "core/history.py": b"READY = True\n",
+            "core/recovery.py": b"READY = True\n",
+            "core/runtime.py": b"READY = True\n",
+            "core/utilities.py": b"READY = True\n",
+        }
+        commit_sha = "a" * 40
+        tree_sha = "b" * 40
+        tree = [
+            {
+                "path": name,
+                "type": "blob",
+                "mode": "100644",
+                "sha": updater.git_blob_sha(payload),
+            }
+            for name, payload in app_files.items()
+        ]
+        repository_responses = {
+            f"https://api.github.com/repos/{updater.ALIF_REPO}/releases/latest": {
+                "tag_name": "v31.5",
+                "assets": [],
+            },
+            f"https://api.github.com/repos/{updater.ALIF_REPO}/commits/main": {
+                "sha": commit_sha,
+                "commit": {"tree": {"sha": tree_sha}},
+            },
+            f"https://api.github.com/repos/{updater.ALIF_REPO}/git/trees/{tree_sha}?recursive=1": {
+                "truncated": False,
+                "tree": tree,
+            },
+        }
+        archive_buffer = io.BytesIO()
+        root = f"-universal-downloader-by-alif-{commit_sha}/"
+        with zipfile.ZipFile(archive_buffer, "w") as archive:
+            for name, payload in app_files.items():
+                archive.writestr(root + name, payload)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app_root = Path(tmp) / "app"
+
+            def read_snapshot_url(url: str, _prefix: str, _max_size: int) -> bytes:
+                if url.endswith("/version.txt"):
+                    return version_file
+                self.assertEqual(
+                    url,
+                    f"https://codeload.github.com/{updater.ALIF_REPO}/zip/{commit_sha}",
+                )
+                return archive_buffer.getvalue()
+
+            with (
+                patch.object(
+                    updater,
+                    "request_json",
+                    side_effect=lambda url: repository_responses[url],
+                ),
+                patch.object(
+                    updater.urllib.request,
+                    "urlopen",
+                ) as open_url,
+                patch.object(
+                    updater,
+                    "request_bytes",
+                    side_effect=read_snapshot_url,
+                ),
+            ):
+                self.assertTrue(
+                    updater.update_application("linux", "31.6", Path(), app_root, None)
+                )
+            open_url.assert_not_called()
+            self.assertIn("31.7", (app_root / "alif.py").read_text(encoding="utf-8"))
+            self.assertEqual(
+                (app_root / "updater.py").read_text(encoding="utf-8"),
+                "# verified updater\n",
+            )
+
+        tampered_buffer = io.BytesIO()
+        with zipfile.ZipFile(tampered_buffer, "w") as archive:
+            for name, payload in app_files.items():
+                if name == "platform/linux/alif.py":
+                    payload = b"VERSION = '9.9.9'\n"
+                archive.writestr(root + name, payload)
+        with (
+            patch.object(
+                updater,
+                "request_json",
+                return_value={"truncated": False, "tree": tree},
+            ),
+            patch.object(
+                updater,
+                "request_bytes",
+                return_value=tampered_buffer.getvalue(),
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "Git object verification"):
+                updater.repository_application_members(commit_sha, tree_sha, "linux")
+
+    def test_repository_branch_updates_windows_and_termux_launchers(self) -> None:
+        version_file = b"31.7\n"
+        app_files = {
+            "version.txt": version_file,
+            "ALIF.bat": b"@echo off\r\necho v31.7\r\n",
+            "ALIF.sh": b"#!/bin/bash\necho v31.7\n",
+            "platform/updater.py": b"# verified updater\n",
+        }
+        commit_sha = "c" * 40
+        tree_sha = "d" * 40
+        tree = [
+            {
+                "path": name,
+                "type": "blob",
+                "mode": "100644",
+                "sha": updater.git_blob_sha(payload),
+            }
+            for name, payload in app_files.items()
+        ]
+        archive_buffer = io.BytesIO()
+        root = f"-universal-downloader-by-alif-{commit_sha}/"
+        with zipfile.ZipFile(archive_buffer, "w") as archive:
+            for name, payload in app_files.items():
+                archive.writestr(root + name, payload)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            temp_root = Path(tmp)
+            for platform_name in ("windows", "termux"):
+                target = temp_root / f"installed-{platform_name}"
+                target.write_bytes(b"old launcher")
+                updater_target = temp_root / f"updater-{platform_name}.py"
+                updater_target.write_bytes(b"old updater")
+                secondary_target = temp_root / f"shortcut-{platform_name}.sh" if platform_name == "termux" else None
+                if secondary_target is not None:
+                    secondary_target.write_bytes(b"old shortcut")
+
+                def read_snapshot_url(url: str, _prefix: str, _max_size: int) -> bytes:
+                    return version_file if url.endswith("/version.txt") else archive_buffer.getvalue()
+
+                responses = {
+                    f"https://api.github.com/repos/{updater.ALIF_REPO}/releases/latest": {
+                        "tag_name": "v31.5",
+                    },
+                    f"https://api.github.com/repos/{updater.ALIF_REPO}/commits/main": {
+                        "sha": commit_sha,
+                        "commit": {"tree": {"sha": tree_sha}},
+                    },
+                    f"https://api.github.com/repos/{updater.ALIF_REPO}/git/trees/{tree_sha}?recursive=1": {
+                        "truncated": False,
+                        "tree": tree,
+                    },
+                }
+                with (
+                    patch.object(
+                        updater,
+                        "request_json",
+                        side_effect=lambda url: responses[url],
+                    ),
+                    patch.object(updater, "request_bytes", side_effect=read_snapshot_url),
+                ):
+                    self.assertTrue(
+                        updater.update_application(
+                            platform_name,
+                            "31.6",
+                            target,
+                            None,
+                            updater_target,
+                            secondary_target,
+                        )
+                    )
+
+                self.assertIn(b"31.7", target.read_bytes())
+                self.assertEqual(updater_target.read_bytes(), b"# verified updater\n")
+                if secondary_target is not None:
+                    self.assertIn(b"31.7", secondary_target.read_bytes())
+
+    def test_application_update_is_checked_before_downloader_failure(self) -> None:
+        import contextlib
+
+        errors = io.StringIO()
+        with (
+            patch.object(sys, "argv", [
+                "updater.py", "--platform", "linux", "--app-version", "31.7",
+                "--app-root", "/tmp/alif-app", "--yt-dlp-dir", "/tmp/alif-bin",
+            ]),
+            patch.object(updater, "update_application", return_value=True) as update_app,
+            patch.object(updater, "update_ytdlp_binary", side_effect=RuntimeError("network unavailable")) as update_ytdlp,
+            contextlib.redirect_stderr(errors),
+        ):
+            self.assertEqual(updater.main(), 10)
+
+        update_app.assert_called_once()
+        update_ytdlp.assert_called_once()
+        self.assertIn("downloader update failed", errors.getvalue())
+        self.assertIn("application update status is unaffected", errors.getvalue())
+
+    def test_downloader_cancellation_still_restarts_after_app_update(self) -> None:
+        import contextlib
+
+        errors = io.StringIO()
+        with (
+            patch.object(sys, "argv", [
+                "updater.py", "--platform", "linux", "--app-version", "31.7",
+                "--app-root", "/tmp/alif-app", "--yt-dlp-dir", "/tmp/alif-bin",
+            ]),
+            patch.object(updater, "update_application", return_value=True),
+            patch.object(updater, "update_ytdlp_binary", side_effect=KeyboardInterrupt),
+            contextlib.redirect_stderr(errors),
+        ):
+            self.assertEqual(updater.main(), 10)
+        self.assertIn("Update cancelled", errors.getvalue())
+
+    def test_downloader_update_is_checked_after_application_failure(self) -> None:
+        import contextlib
+
+        errors = io.StringIO()
+        with (
+            patch.object(sys, "argv", [
+                "updater.py", "--platform", "linux", "--app-version", "31.7",
+                "--app-root", "/tmp/alif-app", "--yt-dlp-dir", "/tmp/alif-bin",
+            ]),
+            patch.object(updater, "update_application", side_effect=RuntimeError("release unavailable")) as update_app,
+            patch.object(updater, "update_ytdlp_binary", return_value=False) as update_ytdlp,
+            contextlib.redirect_stderr(errors),
+        ):
+            self.assertEqual(updater.main(), 1)
+
+        update_app.assert_called_once()
+        update_ytdlp.assert_called_once()
+        self.assertIn("checking remaining components", errors.getvalue())
 
     def test_ytdlp_binary_update_verifies_digest_and_runtime_before_replace(self) -> None:
         payload = b"official yt-dlp test binary"
@@ -339,6 +576,14 @@ class UpdaterTest(unittest.TestCase):
             archive.writestr("../outside", "bad")
         with self.assertRaisesRegex(ValueError, "unsafe path"):
             updater.archive_members(payload_buffer.getvalue())
+
+    def test_archive_rejects_excessive_uncompressed_size(self) -> None:
+        payload_buffer = io.BytesIO()
+        with zipfile.ZipFile(payload_buffer, "w") as archive:
+            archive.writestr("payload", "x" * 20)
+        with patch.object(updater, "MAX_ARCHIVE_UNCOMPRESSED_SIZE", 10):
+            with self.assertRaisesRegex(ValueError, "uncompressed size"):
+                updater.archive_members(payload_buffer.getvalue())
 
     def test_ytdlp_asset_selection_covers_linux_and_windows_arches(self) -> None:
         self.assertEqual(updater.ytdlp_asset_name("linux", "x86_64"), ("yt-dlp_linux", False))

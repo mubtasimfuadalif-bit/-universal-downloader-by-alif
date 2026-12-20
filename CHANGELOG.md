@@ -1,5 +1,12 @@
 # Changelog
 
+## v31.7
+
+- Check the versioned GitHub `main` branch and latest release before yt-dlp; validate repository archive files against the exact Git tree at the resolved commit.
+- Check application and downloader updates independently so an error in one component no longer prevents checking the other.
+- Automatically apply merged version bumps from `main`; existing v31.6 and earlier installations require the published v31.7 release once to receive the repository-aware updater.
+- Added regression coverage for partial update failures and changed the project, installers, launchers, CI archive, and install commands to v31.7.
+
 ## v31.6
 
 - Fixed Linux terminal command setup by adding `~/.local/bin` to login and interactive Bash/Zsh startup files; made PATH edits idempotent and removable by uninstall.

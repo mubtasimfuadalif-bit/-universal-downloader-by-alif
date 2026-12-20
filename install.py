@@ -22,9 +22,9 @@ import urllib.error
 from pathlib import Path
 
 
-VERSION = "31.6"
+VERSION = "31.7"
 REPO = "mubtasimfuadalif-bit/-universal-downloader-by-alif"
-RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.6"
+RAW = f"https://raw.githubusercontent.com/{REPO}/refs/tags/v31.7"
 BAT_URL = f"{RAW}/ALIF.bat"
 SH_URL = f"{RAW}/ALIF.sh"
 LINUX_URL = f"{RAW}/platform/linux/alif.py"

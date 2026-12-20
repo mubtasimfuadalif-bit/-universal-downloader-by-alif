@@ -1,8 +1,8 @@
-# v31.6 Test Report
+# v31.7 Test Report
 
 ## Passed
 
-- 74 Python tests covering URL validation, safe filenames/redaction, config validation, shell PATH setup and idempotency, installed `alif` command execution from interactive Bash and outside the source directory, task storage, platform detection, version comparison, SHA-256 verification, streamed update retry/cancellation cleanup, failure classification, bounded recovery, access-denial stop behavior, browser-cookie consent, QuickJS verification, Linux/combined installers, verified update assets and rollback, direct-file aria2/curl fallback, playlist routing, dashboard behavior, and clean EOF handling
+- 80 Python tests covering URL validation, safe filenames/redaction, config validation, shell PATH setup and idempotency, installed `alif` command execution from interactive Bash and outside the source directory, task storage, platform detection, version comparison, SHA-256/Git-object verification, streamed update retry/cancellation cleanup, independent app/downloader checks, repository snapshot updates for Linux/Windows/Termux and tamper rejection, bounded archive extraction, failure classification, bounded recovery, access-denial stop behavior, browser-cookie consent, QuickJS verification, Linux/combined installers, verified update assets and rollback, direct-file aria2/curl fallback, playlist routing, dashboard behavior, and clean EOF handling
 - Python compilation for shared core, Linux application, installer, uninstaller, tests, and combined installer
 - Termux shell syntax after CRLF normalization
 - Linux CLI `--version`
@@ -10,6 +10,7 @@
 - Installed Linux `alif --version` from a working directory outside the project; login/interactive shell PATH additions and uninstaller cleanup
 - Local HTTP integration: direct file saved successfully; HTTP 404 correctly remained a failure
 - Verified updater architecture selection, release URL/digest checks, yt-dlp startup/version checks, archive path checks, and preservation of existing app/config files
+- Live GitHub `main` metadata and current v31.5 source archive passed Git-tree object-hash verification
 - Updater cancellation returns a clean status without traceback, removes partial temporary assets, and does not replace existing binaries; Linux parent process treats Ctrl+C as nonfatal during auto-update
 - Direct-file HTTP failure handling and custom playlist format/clip argument routing
 - Linux platform/dependency reporting and noninteractive boot/dashboard/exit
@@ -36,11 +37,11 @@
 - Terminal launcher from outside the project directory
 - Real media/direct/torrent/batch downloads
 - Queue persistence across process restarts
-- Auto-update against the published v31.6 release
+- End-to-end live upgrade to v31.7; the repository currently has no v31.7 release or merged `main` version bump
 - Windows `.bat` installer and shortcut
 - Termux `pkg` installer and `alif` wrapper
 
-The release archive checksum is distributed in `dist/Universal-Downloader-by-Alif-v31.6.zip.sha256`.
+The release archive checksum is distributed in `dist/Universal-Downloader-by-Alif-v31.7.zip.sha256`.
 
 ## Status Vocabulary
 

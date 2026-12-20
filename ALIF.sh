@@ -20,7 +20,7 @@ cW="\033[97m"
 cD="\033[90m"
 P_ARR="${cG}[>]${c0}"
 
-APP_VER="31.6"
+APP_VER="31.7"
 CFG_DIR="$HOME/.alif_engine"
 CFG_FILE="$CFG_DIR/config.conf"
 LOG_FILE="$CFG_DIR/history.log"
@@ -82,7 +82,7 @@ if [ "$AUTO_UPDATE" -eq 1 ]; then
     if [ ! -f "$UPDATER" ]; then
         mkdir -p "$(dirname "$UPDATER")"
         if curl -fsSL --retry 2 \
-            "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.6/platform/updater.py" \
+            "https://raw.githubusercontent.com/mubtasimfuadalif-bit/-universal-downloader-by-alif/refs/tags/v31.7/platform/updater.py" \
             -o "$UPDATER.tmp"; then
             mv "$UPDATER.tmp" "$UPDATER"
         else
@@ -105,7 +105,7 @@ if [ "$AUTO_UPDATE" -eq 1 ]; then
         elif [ "$UPDATE_RC" -eq 130 ]; then
             echo -e "${cY}[!] Update cancelled; continuing with installed versions.${c0}"
         elif [ "$UPDATE_RC" -ne 0 ]; then
-            echo -e "${cY}[!] Verified updates failed safely; the installed versions were kept.${c0}"
+            echo -e "${cY}[!] Update check failed; completed component updates were kept.${c0}"
         fi
     else
         echo -e "${cY}[!] Verified updater missing; rerun the latest installer.${c0}"
@@ -688,7 +688,7 @@ diagnose() {
     echo -e "    Free Disk: $(df -h $HOME | awk 'NR==2 {print $4}')"
     echo ""
     echo -e "    ${cC}--- REPAIR ACTIONS ---${c0}"
-    echo -e "    ${cY}[U]${c0} Update yt-dlp       ${cY}[W]${c0} Install ALL missing tools"
+    echo -e "    ${cY}[U]${c0} Update ALIF + yt-dlp ${cY}[W]${c0} Install ALL missing tools"
     echo -e "    ${cY}[P]${c0} Install PO-Token    ${cY}[I]${c0} Install curl_cffi"
     echo -e "    ${cY}[D]${c0} Install QuickJS        ${cY}[N]${c0} Network Test"
     echo -e "    ${cY}[F]${c0} Open config folder  ${cY}[H]${c0} Clear history log"
@@ -742,7 +742,7 @@ update_now() {
     elif [ "$UPDATE_RC" -eq 130 ]; then
         echo -e "${cY}[!] Update cancelled; installed versions were kept.${c0}"
     elif [ "$UPDATE_RC" -ne 0 ]; then
-        echo -e "${cY}[!] Update failed safely; installed files were kept.${c0}"
+        echo -e "${cY}[!] Update check failed; completed component updates were kept.${c0}"
     fi
     probe_deps
     read -r -p "Press enter..." _ </dev/tty
@@ -774,7 +774,7 @@ show_readme() {
     clear
     show_logo
     cat << 'EOF' > "$README_FILE"
-    ALIF CYBER ENGINE V31.6 - USER MANUAL
+    ALIF CYBER ENGINE V31.7 - USER MANUAL
     =======================================================
     1. MEDIA DOWNLOAD [1] : YouTube, FB, IG, TikTok, X (Anti-Block ready).
     2. PLAYLIST [2]       : Download full playlist.

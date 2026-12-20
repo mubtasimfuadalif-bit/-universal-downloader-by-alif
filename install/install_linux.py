@@ -13,7 +13,7 @@ from pathlib import Path
 
 APP_NAME = "ALIF CYBER Engine"
 COMMAND = "alif"
-VERSION = "31.6"
+VERSION = "31.7"
 
 
 def run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
