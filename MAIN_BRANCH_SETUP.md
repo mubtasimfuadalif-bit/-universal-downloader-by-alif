@@ -19,6 +19,7 @@ The repository root must contain at least:
 - `ALIF.sh`
 - `ALIF.ico`
 - `version.txt`
+- `manifest.json`
 - `platform/linux/alif.py`
 - `assets/icons/alif.svg`
 
@@ -30,7 +31,7 @@ Your screenshot shows a Gist named `install.py`. A Gist is not the same as a rep
 
 You may keep the Gist, but copy the exact same `install.py` content into it. The installer then fetches the actual Windows/Termux/Linux files from the repository's `main` branch.
 
-Whenever you change `install.py`, update the Gist copy too if users download the installer from the Gist.
+Whenever you change `install.py`, update the Gist copy too if users download the installer from the Gist. Keep `manifest.json` regenerated after every source-file change.
 
 ## 4. Update the project
 

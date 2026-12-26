@@ -18,6 +18,8 @@ or tag is required.
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import os
 import platform
 import shutil
@@ -42,13 +44,14 @@ RAW_BASE = (
 )
 HTTP_TIMEOUT = 35
 RETRIES = 3
-USER_AGENT = "ALIF-CYBER-ENGINE-Installer/31-main"
+USER_AGENT = "ALIF-CYBER-ENGINE-Installer/30-main"
 
 WINDOWS_FILE = "ALIF.bat"
 WINDOWS_ICON = "ALIF.ico"
 TERMUX_FILE = "ALIF.sh"
 LINUX_APP = "platform/linux/alif.py"
 LINUX_ICON = "assets/icons/alif.svg"
+MANIFEST_HASHES: dict[str, str] = {}
 
 # ------------------------------------------------------------------------
 
@@ -125,6 +128,12 @@ def download(repo_path: str, destination: Path, *, executable: bool = False) -> 
 
             if size == 0:
                 raise OSError("The downloaded file is empty.")
+
+            expected_hash = MANIFEST_HASHES.get(repo_path)
+            if expected_hash:
+                actual_hash = hashlib.sha256(temp_path.read_bytes()).hexdigest()
+                if actual_hash != expected_hash:
+                    raise OSError(f"SHA-256 verification failed for {repo_path}")
 
             prefix = temp_path.read_bytes()[:512].lstrip().lower()
             if prefix.startswith((b"<!doctype html", b"<html")):
@@ -462,19 +471,38 @@ def main() -> int:
     say(f"[*] Repository: {REPO_OWNER}/{REPO_NAME}")
     say(f"[*] Branch: {BRANCH}")
 
-    # Confirm the branch is reachable before attempting platform installation.
+    # Load the main-branch manifest before downloading platform binaries/scripts.
+    global MANIFEST_HASHES
     try:
-        fetch_bytes(url_for("version.txt"))
+        manifest_raw = fetch_bytes(url_for("manifest.json"))
+        manifest = json.loads(manifest_raw.decode("utf-8"))
+        if manifest.get("schema_version") != 1 or manifest.get("branch") != "main":
+            raise ValueError("Unsupported manifest schema or branch.")
+        records = manifest.get("files")
+        if not isinstance(records, dict):
+            raise ValueError("Manifest has no file table.")
+        verified: dict[str, str] = {}
+        for path, record in records.items():
+            digest = record.get("sha256", "") if isinstance(record, dict) else ""
+            if not isinstance(path, str) or not isinstance(digest, str) or not __import__("re").fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError(f"Invalid manifest entry: {path!r}")
+            verified[path] = digest
+        required = (WINDOWS_FILE, WINDOWS_ICON, TERMUX_FILE, LINUX_APP, LINUX_ICON)
+        missing = [path for path in required if path not in verified]
+        if missing:
+            raise ValueError("Manifest is missing required files: " + ", ".join(missing))
+        MANIFEST_HASHES = verified
+        say(f"[+] Main branch manifest verified (v{manifest.get('version', 'unknown')}).")
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
-            say("[!] version.txt not found. Check repository name and main branch.")
+            say("[!] manifest.json not found. Upload the complete main-branch package first.")
         elif exc.code == 403:
             say("[!] GitHub denied the request or rate-limited this IP.")
         else:
             say(f"[!] GitHub returned HTTP {exc.code}.")
         return 1
-    except (OSError, urllib.error.URLError, TimeoutError) as exc:
-        say(f"[!] Could not reach GitHub main branch: {exc}")
+    except (OSError, ValueError, UnicodeError, urllib.error.URLError, TimeoutError) as exc:
+        say(f"[!] Could not verify GitHub main branch: {exc}")
         return 1
 
     system = detect_platform()

@@ -398,7 +398,7 @@ if "!PL_FLAG!"=="--yes-playlist" (
     set "OUT_TPL=!CURRENT_TARGET_DIR!\%%(title).120s !TAG_NAME!.%%(ext)s"
 )
 
-set "SRC_ARG="!URL!"" 
+set "SRC_ARG="!URL!""
 if "!BATCH_MODE!"=="1" set "SRC_ARG=-a "!BATCH_FILE!"" -o "batch:!OUT_TPL!""
 set "IS_YT=0"
 if "!BATCH_MODE!"=="1" (
@@ -585,6 +585,13 @@ if /i "!FILE_URL:~0,7!"=="magnet:" (set "TORRENT_URL=!FILE_URL!" & goto TORRENT_
 set "FNAME="
 set /p "FNAME=    !P_ARR! Custom filename [blank = auto]: "
 call :CLEAN FNAME
+if defined FNAME (
+    for %%F in ("!FNAME!") do (
+        set "FBASE=%%~nF"
+        set "FEXT=%%~xF"
+    )
+    set "FNAME=!FBASE:~0,140!!FEXT!"
+)
 
 set "LAST_URL=!FILE_URL!"
 set "LAST_KIND=file" & set "LAST_MODE=file"
@@ -599,7 +606,7 @@ if defined FNAME set "ARIA_OUT=-o "!FNAME!""
 echo.
 if "!ARIA_OK!"=="1" (
     echo(!cC!   !P_ARR! Turbo engine: aria2c ^(!THREADS! streams, !SPLITS! splits^)!c0!
-    aria2c -x !THREADS! -s !SPLITS! -k 1M -c --max-tries=3 --retry-wait=3 --file-allocation=none --console-log-level=warn --summary-interval=1 --content-disposition-default-utf8=true -U "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -d "!FILE_DIR!" !ARIA_PROXY! !ARIA_RATE! !ARIA_OUT! "!LAST_URL!"
+    aria2c -x !THREADS! -s !SPLITS! -k 1M -c --max-tries=3 --retry-wait=3 --file-allocation=none --auto-file-renaming=true --allow-overwrite=false --console-log-level=warn --summary-interval=1 --content-disposition-default-utf8=true -U "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -d "!FILE_DIR!" !ARIA_PROXY! !ARIA_RATE! !ARIA_OUT! "!LAST_URL!"
     set "RC=!errorlevel!"
 ) else (
     set "RC=1"
@@ -613,7 +620,7 @@ if not "!RC!"=="0" (
     for %%F in ("!TEMP_URL!") do set "AUTO_FNAME=%%~nxF"
     if not defined AUTO_FNAME set "AUTO_FNAME=ALIF_Download.bin"
     echo(!cD!   Extracted name: !AUTO_FNAME!!c0!
-    
+
     if "!ARIA_OK!"=="1" (
         aria2c -x !THREADS! -s !SPLITS! -k 1M -c --max-tries=5 --retry-wait=3 --file-allocation=none --console-log-level=warn --summary-interval=1 --content-disposition-default-utf8=true -U "Mozilla/5.0" -d "!FILE_DIR!" !ARIA_PROXY! !ARIA_RATE! -o "!AUTO_FNAME!" "!LAST_URL!"
         set "RC=!errorlevel!"
@@ -1087,11 +1094,11 @@ exit /b
 
 :LOGO
 echo.
-echo(!cC!                               _     _      ___  _____ 
+echo(!cC!                               _     _      ___  _____
 echo(!cC!                              / \   ^| ^|    ^|_ _^|^|  ___^|
-echo(!cC!                             / _ \  ^| ^|     ^| ^| ^| ^|_   
-echo(!cB!                            / ___ \ ^| ^|___  ^| ^| ^|  _^|  
-echo(!cB!                           /_/   \_\^|_____^|^|___^|^|_^|    
+echo(!cC!                             / _ \  ^| ^|     ^| ^| ^| ^|_
+echo(!cB!                            / ___ \ ^| ^|___  ^| ^| ^|  _^|
+echo(!cB!                           /_/   \_\^|_____^|^|___^|^|_^|
 echo(!cW!                C Y B E R   E N G I N E  !cD!//!cG! V!APP_VER! !cD!//!cY! ULTIMATE EDITION!c0!
 echo(!cD!                MULTI-THREAD  //  SMART FALLBACK  //  TORRENT READY!c0!
 echo(!cC!  ==============================================================================
@@ -1261,7 +1268,7 @@ exit /b
 set "PASS_ARGS=%~3"
 echo.
 echo(!cC!   [*] PASS %~1 : %~2!c0!
-yt-dlp !PL_FLAG! !PL_ITEMS! -f "!FMT_SEL!" !SORT_ARGS! !AUDIO_ARGS! !MERGE! !CLIP_ARGS! !YTDLP_EXTRA! !PASS_ARGS! -o "!OUT_TPL!" !SRC_ARG!
+yt-dlp !PL_FLAG! !PL_ITEMS! -f "!FMT_SEL!" !SORT_ARGS! !AUDIO_ARGS! !MERGE! !CLIP_ARGS! !YTDLP_EXTRA! !PASS_ARGS! --trim-filenames 160 -o "!OUT_TPL!" !SRC_ARG!
 set "YT_RC=!errorlevel!"
 if not "!YT_RC!"=="0" if not "%~1"=="5" echo(!cY!   [x] Pass %~1 failed ^(code !YT_RC!^) - trying next method ...!c0!
 exit /b

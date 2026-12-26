@@ -1,0 +1,80 @@
+{
+  "branch": "main",
+  "files": {
+    ".gitignore": {
+      "sha256": "a68ff19e82b13c952305616d063b7a4a37fde0a9cfd5c82e10b880efaa9e2981",
+      "size": 29
+    },
+    "ALIF.bat": {
+      "sha256": "1f8e870d7b34ff1fc09b420acc99d68c68b7c888f18fec77a9f4162995359796",
+      "size": 49549
+    },
+    "ALIF.ico": {
+      "sha256": "16084c2e128253d79cd3f9db323115b23d0488c19303e94cdbfb802aa878c17a",
+      "size": 20455
+    },
+    "ALIF.sh": {
+      "sha256": "644e4d32efc08e72ef2f36dd94f8f07d120fd3d389ea8cf117208f405466ebfd",
+      "size": 34151
+    },
+    "CHANGELOG.md": {
+      "sha256": "6fdab0bc1073c87e093cb12bc8fc051d75bb0df2648195d4156b3c1a102ffebb",
+      "size": 919
+    },
+    "DEPENDENCY_MAP.md": {
+      "sha256": "a144b11631c4d80a5ea24d08432999c31ba6333683aa979ac43784d1d5ea121e",
+      "size": 2083
+    },
+    "MAIN_BRANCH_SETUP.md": {
+      "sha256": "fd32670d43f7b0363ea4c720b13c764fde046ca76df8b990b532284a1da58839",
+      "size": 2057
+    },
+    "README.md": {
+      "sha256": "abe33f912d43c52666a91fd61d641662ab412bef6eb11d2511472a9f7a93dab9",
+      "size": 3998
+    },
+    "RELEASE_NOTES.md": {
+      "sha256": "c7278b3d3b2096a02a6afd4a9ee2679ca2d64495ae1b3aaad864f7266c67fc9c",
+      "size": 1278
+    },
+    "TEST_REPORT.md": {
+      "sha256": "fdd83eccfa689497b879e21508e851c4ca253b8dfe414b73e7af4e876a507fea",
+      "size": 1682
+    },
+    "assets/icons/alif.svg": {
+      "sha256": "f5eeee0742a5a63496d4c7b2d9993de883adba4a96e69fa4f7ba7de3c8e5649a",
+      "size": 331
+    },
+    "inst.py": {
+      "sha256": "4cf0e7a4029ce6068b8508e4e33be93a49f3a0a65c8d5eab4a9a4d8761995fab",
+      "size": 19010
+    },
+    "install.py": {
+      "sha256": "4cf0e7a4029ce6068b8508e4e33be93a49f3a0a65c8d5eab4a9a4d8761995fab",
+      "size": 19010
+    },
+    "install/install_linux.py": {
+      "sha256": "14f2cf481d36aaca3ad458ea6bb55401a3adf08ab91aff057fd2f56a5d357c70",
+      "size": 6799
+    },
+    "install/uninstall_linux.py": {
+      "sha256": "bd114fc8207ebfe6cdbba70729fa84eeeb359c560b74c5f8262b6b69d867d28d",
+      "size": 1643
+    },
+    "platform/linux/alif.py": {
+      "sha256": "f82e497f6c0cdf96849204f998024f7604e538626205e7a8dff0a4c3a7ea20d7",
+      "size": 38202
+    },
+    "tests/test_linux_core.py": {
+      "sha256": "4dc35467f6624c192c26e5c5b46d753c5ac985374f55fd4aaad66ff78e6f3e5b",
+      "size": 1275
+    },
+    "version.txt": {
+      "sha256": "166983be04e2ab397fc7a70bb60a516b1cfd42a5ec6dd356df01ae63a8500ec0",
+      "size": 5
+    }
+  },
+  "project": "ALIF CYBER ENGINE",
+  "schema_version": 1,
+  "version": "30.0"
+}

@@ -22,6 +22,7 @@ def main() -> int:
         home / ".local" / "share" / "alif",
         home / ".local" / "share" / "applications" / "alif-cyber.desktop",
         home / ".local" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "alif.png",
+        home / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "alif.svg",
         home / "Desktop" / "alif-cyber.desktop",
     ]
     answer = input("Remove ALIF application files and launcher? [y/N]: ").strip().lower()

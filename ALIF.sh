@@ -341,34 +341,34 @@ run_media() {
 
     # PASS 1
     echo -e "${cC}  [*] PASS 1: Standard Engine...${c0}"
-    yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS -o "$OUT_TPL" "$URL"
+    yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --trim-filenames 160 -o "$OUT_TPL" "$URL"
     RC=$?
 
     # PASS 2
     if [ $RC -ne 0 ]; then
         echo -e "\n${cY}  [!] PASS 1 Blocked. PASS 2: YouTube TV + mweb clients...${c0}"
-        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --extractor-args "youtube:player_client=tv,mweb" -o "$OUT_TPL" "$URL"
+        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --extractor-args "youtube:player_client=tv,mweb" --trim-filenames 160 -o "$OUT_TPL" "$URL"
         RC=$?
     fi
 
     # PASS 3
     if [ $RC -ne 0 ]; then
         echo -e "\n${cY}  [!] PASS 2 Blocked. PASS 3: YouTube Android VR client...${c0}"
-        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --extractor-args "youtube:player_client=android_vr" -o "$OUT_TPL" "$URL"
+        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --extractor-args "youtube:player_client=android_vr" --trim-filenames 160 -o "$OUT_TPL" "$URL"
         RC=$?
     fi
 
     # PASS 4
     if [ $RC -ne 0 ] && [ "$QJS_OK" -eq 1 ]; then
         echo -e "\n${cY}  [!] PASS 3 Blocked. PASS 4: QuickJS JS Challenge Solver...${c0}"
-        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --no-js-runtimes --js-runtimes quickjs --remote-components ejs:github -o "$OUT_TPL" "$URL"
+        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --no-js-runtimes --js-runtimes quickjs --remote-components ejs:github --trim-filenames 160 -o "$OUT_TPL" "$URL"
         RC=$?
     fi
 
     # PASS 5
     if [ $RC -ne 0 ]; then
         echo -e "\n${cY}  [!] PASS 4 Blocked. PASS 5: Last resort (Browser impersonation)...${c0}"
-        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --impersonate "$IMPERSONATE" --extractor-args "youtube:player_client=tv,web_safari" -o "$OUT_TPL" "$URL"
+        yt-dlp $PL_FLAG $PL_ITEMS -f "$FMT_SEL" $AUDIO_ARGS $MERGE $CLIP_ARGS $EXTRA $NET_ARGS --impersonate "$IMPERSONATE" --extractor-args "youtube:player_client=tv,web_safari" --trim-filenames 160 -o "$OUT_TPL" "$URL"
         RC=$?
     fi
     
@@ -438,31 +438,38 @@ direct_file_input() {
         return
     fi
     
+    FNAME=""
+    AUTO_FNAME=""
     echo -n -e "    ${P_ARR} Custom filename [blank = auto]: "
     read -r FNAME </dev/tty
     if [ -n "$FNAME" ]; then
-        ARIA_OUT="-o $FNAME"
-    else
-        ARIA_OUT=""
+        FNAME=$(basename -- "$FNAME" | sed 's#[\\:*?"<>|]#_#g' | cut -c1-150)
+        [ -n "$FNAME" ] || FNAME="ALIF_Download.bin"
     fi
 
     echo -e "\n${cG}  [*] Downloading via aria2c ($THREADS threads)...${c0}\n"
-    ARIA_ARGS="-x $THREADS -s $SPLITS -k 1M -c --max-tries=3 --retry-wait=3 --file-allocation=none -d $FILE_DIR -U 'Mozilla/5.0'"
-    if [ -n "$PROXY" ]; then ARIA_ARGS="$ARIA_ARGS --all-proxy=$PROXY"; fi
-    if [ -n "$RATE" ]; then ARIA_ARGS="$ARIA_ARGS --max-overall-download-limit=$RATE"; fi
-    
-    aria2c $ARIA_ARGS $ARIA_OUT "$URL"
+    ARIA_ARGS=(-x "$THREADS" -s "$SPLITS" -k 1M -c --max-tries=3 --retry-wait=3
+        --file-allocation=none --auto-file-renaming=true --allow-overwrite=false
+        -d "$FILE_DIR" -U "Mozilla/5.0")
+    if [ -n "$PROXY" ]; then ARIA_ARGS+=("--all-proxy=$PROXY"); fi
+    if [ -n "$RATE" ]; then ARIA_ARGS+=("--max-overall-download-limit=$RATE"); fi
+    if [ -n "$FNAME" ]; then ARIA_ARGS+=(-o "$FNAME"); fi
+
+    aria2c "${ARIA_ARGS[@]}" "$URL"
     RC=$?
 
-    # Attempt 2: Auto-extract name and retry
+    # Attempt 2: retry with a bounded filename derived from the URL.
     if [ $RC -ne 0 ]; then
-        echo -e "\n${cY}  [!] aria2c failed with original name. Auto-extracting name from URL and retrying...${c0}"
+        echo -e "\n${cY}  [!] aria2c failed. Retrying with a safe filename...${c0}"
         TEMP_URL="${URL%%\?*}"
-        AUTO_FNAME=$(basename "$TEMP_URL")
+        AUTO_FNAME="${FNAME:-$(basename -- "$TEMP_URL")}"
+        AUTO_FNAME=$(printf '%s' "$AUTO_FNAME" | sed 's#[\\:*?"<>|]#_#g' | cut -c1-150)
         if [ -z "$AUTO_FNAME" ] || [ "$AUTO_FNAME" == "/" ]; then AUTO_FNAME="ALIF_Download.bin"; fi
-        echo -e "${cD}  Extracted name: $AUTO_FNAME${c0}"
-        
-        aria2c $ARIA_ARGS -o "$AUTO_FNAME" "$URL"
+        echo -e "${cD}  Output name: $AUTO_FNAME${c0}"
+
+        ARIA_RETRY_ARGS=("${ARIA_ARGS[@]}")
+        if [ -z "$FNAME" ]; then ARIA_RETRY_ARGS+=(-o "$AUTO_FNAME"); fi
+        aria2c "${ARIA_RETRY_ARGS[@]}" "$URL"
         RC=$?
     fi
 
@@ -471,7 +478,8 @@ direct_file_input() {
         echo -e "\n${cY}  [!] aria2c failed completely. Falling back to curl.exe...${c0}"
         if [ -z "$AUTO_FNAME" ]; then
             TEMP_URL="${URL%%\?*}"
-            AUTO_FNAME=$(basename "$TEMP_URL")
+            AUTO_FNAME="${FNAME:-$(basename -- "$TEMP_URL")}"
+            AUTO_FNAME=$(printf '%s' "$AUTO_FNAME" | sed 's#[\\:*?"<>|]#_#g' | cut -c1-150)
             if [ -z "$AUTO_FNAME" ] || [ "$AUTO_FNAME" == "/" ]; then AUTO_FNAME="ALIF_Download.bin"; fi
         fi
         pushd "$FILE_DIR"
