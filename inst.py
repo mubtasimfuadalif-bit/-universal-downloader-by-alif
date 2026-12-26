@@ -405,7 +405,7 @@ def install_linux() -> int:
             shutil.rmtree(stage, ignore_errors=True)
 
     icon = icons_dir / "alif.svg"
-    icon_ok = download(LINUX_ICON, icon, attempts=2)
+    icon_ok = download(LINUX_ICON, icon)
     wrapper = bin_dir / "alif"
     wrapper.write_text(
         "#!/usr/bin/env bash\n"
